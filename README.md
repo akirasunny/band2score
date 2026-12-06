@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, and normalizes pitched rhythms. Score conversion is planned.
+**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and spells single-voice measures. Score conversion is planned.
 
 ## Installation
 
@@ -47,6 +47,15 @@ band2score inspect "input/<.band-file-name>.band" --normalized --quantize 1/16 -
 ```
 
 The default binary grid is a sixteenth note. Choose `1/8`, `1/16`, or `1/32` with `--quantize`. The normalizer detects local triplets before snapping and reports their group and slot. Each event includes original and adjusted timing; check `rhythm_diagnostics` for collisions, omitted clipped fragments, and timing preserved off the grid. Cropping and metadata overrides also work with `--normalized`. [Phase 4 policy and regression evidence](prd/phase-4-rhythm.md)
+
+## Review written measures
+
+```sh
+mkdir -p output
+band2score inspect "input/<.band-file-name>.band" --notation --measure 81 --measure 82 --output "output/notation.json"
+```
+
+Omit `--measure` for the full project. Measure numbers start at 1 on the current timeline, including after a crop. Each track contains written notes, rests, tie endpoints, beam levels and tuplet groups. Check `notation_diagnostics` for overlapping notes awaiting voice assignment and intervals that could not be spelled exactly. The measure filter selects the displayed bars; diagnostics cover the full project. [Phase 5 spelling rules and passage checks](prd/phase-5-notation.md)
 
 ## Crop a timeline and override metadata
 
