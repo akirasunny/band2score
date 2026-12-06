@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** The CLI inspects raw projects and reconstructs pitched-note timelines for Python 3.11+. Score conversion is planned.
+**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, and applies metadata overrides and measure crops. Score conversion is planned.
 
 ## Installation
 
@@ -19,13 +19,13 @@ To run the test suite in the same shell, use `python -m unittest discover -s tes
 
 ## Working with project files
 
-Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The planned converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/My Song.band` and `input/My Song.band.zip` map to `output/My Song.musicxml`. Use `--output` to choose a different destination.
+In CLI examples, replace `<.band-file-name>` with the project name without its extension. Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The planned converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/<.band-file-name>.band` and `input/<.band-file-name>.band.zip` map to `output/<.band-file-name>.musicxml`. Use `--output` to choose a different destination.
 
 ```sh
 mkdir -p output
-band2score inspect "input/My Song.band" --output "output/inspection.json"
+band2score inspect "input/<.band-file-name>.band" --output "output/inspection.json"
 # Planned conversion command
-# band2score convert "input/My Song.band.zip"
+# band2score convert "input/<.band-file-name>.band.zip"
 ```
 
 Inspection writes JSON to stdout by default. With `--output`, choose a new file outside the source package. The report includes source signatures, offsets, candidate track associations, pitched notes, raw automation and diagnostics. [Inspection format and evidence](prd/phase-1-format-notes.md)
@@ -34,10 +34,31 @@ Inspection writes JSON to stdout by default. With `--output`, choose a new file 
 
 ```sh
 mkdir -p output
-band2score inspect "input/M01 無可奈何_score.band" --timeline --output "output/timeline.json"
+band2score inspect "input/<.band-file-name>.band" --timeline --output "output/timeline.json"
 ```
 
 The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. [Timing convention, support and baseline](prd/phase-2-timeline.md)
+
+## Crop a timeline and override metadata
+
+To remove the first six original measures, start at measure 7. Measure numbers are one-based. The meter map determines the cut tick across meter changes.
+
+```sh
+band2score inspect "input/<.band-file-name>.band" --timeline --start-measure 7 --output "output/cropped.json"
+```
+
+Use `--trim-empty-leading` for automatic cropping. It preserves the first occupied measure and reports an error if unresolved tracks could contain an earlier attack. Use an explicit start measure in that case.
+
+Pass `--metadata-overrides "<metadata-file-name>.json"` with `--timeline` to set tempo, meter or key at original project ticks. Each entry takes precedence over the same kind of source event at that tick. For example, this file supplies an opening meter and a mid-measure key change.
+
+```json
+[
+  {"kind": "meter", "tick": 0, "beats": 4, "beat_type": 4},
+  {"kind": "key", "tick": 1920, "tonic": "D", "mode": "minor"}
+]
+```
+
+Tempo entries accept fractional input and report the nearest whole BPM. For example, 67.1649 becomes 67 and 68.5 becomes 69. The timeline retains the source of every effective metadata event. [Phase 3 timing evidence and crop rules](prd/phase-3-metadata.md)
 
 The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
 

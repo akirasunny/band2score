@@ -53,7 +53,7 @@ def archive_entries(archive):
     return entries
 
 
-def load_project(path):
+def load_project(path, *, with_metadata=False):
     with ExitStack() as stack:
         if path.is_dir():
             entries = directory_entries(path)
@@ -72,5 +72,24 @@ def load_project(path):
             raise ValueError(f"Expected one recognized binary ProjectData, found {recognized}; "
                              f"candidate signatures: {signatures}")
         selected = recognized[0]
-        with open_member(entries[selected]) as stream:
-            return selected, signatures, stream.read()
+        entry = entries[selected]
+        with open_member(entry) as stream:
+            result = selected, signatures, stream.read()
+        if not with_metadata:
+            return result
+        plist_name = str(PurePosixPath(selected).with_name("MetaData.plist"))
+        metadata = None
+        if path.is_dir():
+            sibling = path / plist_name
+            if not sibling.resolve().is_relative_to(path.resolve()):
+                raise ValueError("Metadata points outside package")
+            if sibling.is_file():
+                metadata = sibling.read_bytes()
+        else:
+            sibling = PurePosixPath(entry.filename).with_name("MetaData.plist")
+            matches = [item for item in archive.infolist() if PurePosixPath(item.filename) == sibling]
+            if len(matches) > 1:
+                raise ValueError("Ambiguous metadata path in ZIP")
+            if matches:
+                metadata = archive.read(matches[0])
+        return *result, plist_name, metadata

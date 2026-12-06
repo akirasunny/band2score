@@ -3,6 +3,8 @@
 from dataclasses import asdict, dataclass
 from operator import itemgetter
 
+from .metadata import apply_metadata
+
 
 @dataclass(frozen=True)
 class Region:
@@ -59,7 +61,7 @@ def place_region(region, sources, origin):
     return events, diagnostics
 
 
-def build_timeline(report):
+def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=False):
     clock = report["metadata_candidates"]
     sources = {}
     regions = []
@@ -90,8 +92,9 @@ def build_timeline(report):
         events.extend(placed)
         diagnostics.extend(changes)
     events.sort(key=itemgetter("onset_tick", "region_offset", "iteration", "note_offset"))
-    return dict(format="band2score.timeline.v1", sha256=report["sha256"], selected=report["selected"],
+    timeline = dict(format="band2score.timeline.v1", sha256=report["sha256"], selected=report["selected"],
                 ticks_per_quarter_candidate=clock["ticks_per_quarter"],
                 source_origin_ticks_candidate=clock["source_origin_ticks"],
                 regions=[asdict(region) for region in regions], events=events,
                 diagnostics=diagnostics, inspection_warnings=report["warnings"])
+    return apply_metadata(timeline, report, [] if overrides is None else overrides, start_measure, auto_crop)
