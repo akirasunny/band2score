@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** Phase 1 provides a local raw-project inspector for Python 3.11+. Score conversion is planned.
+**Status:** The CLI inspects raw projects and reconstructs pitched-note timelines for Python 3.11+. Score conversion is planned.
 
 ## Installation
 
@@ -15,7 +15,7 @@ python -m pip install -e .
 band2score inspect --help
 ```
 
-To run the Phase 1 tests in the same shell, use `python -m unittest discover -s tests -v`.
+To run the test suite in the same shell, use `python -m unittest discover -s tests -v`.
 
 ## Working with project files
 
@@ -29,6 +29,15 @@ band2score inspect "input/My Song.band" --output "output/inspection.json"
 ```
 
 Inspection writes JSON to stdout by default. With `--output`, choose a new file outside the source package. The report includes source signatures, offsets, candidate track associations, pitched notes, raw automation and diagnostics. [Inspection format and evidence](prd/phase-1-format-notes.md)
+
+## Inspect a pitched timeline
+
+```sh
+mkdir -p output
+band2score inspect "input/M01 無可奈何_score.band" --timeline --output "output/timeline.json"
+```
+
+The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. [Timing convention, support and baseline](prd/phase-2-timeline.md)
 
 The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
 

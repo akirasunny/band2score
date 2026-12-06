@@ -76,6 +76,7 @@ def region_record(data, offset, limit, warnings):
         record.update(kind="pitched", notes=note_records(data, begin, end, warnings))
         record["metadata_hex"] = data[fields:sequence].hex()
         if sequence - 311 >= fields:
+            record["playback_flag_candidate"] = data[sequence - 188]
             record["timing_candidates"] = {
                 key: uint(data, sequence - delta, 4, sequence)
                 for key, delta in (("start_ticks", 91), ("length_ticks", 255), ("source_offset_ticks", 311))
