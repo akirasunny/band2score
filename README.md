@@ -2,19 +2,35 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** Planning and baseline audit. Experimental scripts and reference scores are available in the local workspace. The installable Python 3.11+ package and the commands shown below are planned deliverables.
+**Status:** Phase 1 provides a local raw-project inspector for Python 3.11+. Score conversion is planned.
+
+## Installation
+
+From the repository root, use Python 3.11 or newer to install the CLI in a virtual environment.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+band2score inspect --help
+```
+
+To run the Phase 1 tests in the same shell, use `python -m unittest discover -s tests -v`.
 
 ## Working with project files
 
 Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The planned converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/My Song.band` and `input/My Song.band.zip` map to `output/My Song.musicxml`. Use `--output` to choose a different destination.
 
 ```sh
-# Planned CLI, shown from the repository root
+mkdir -p output
 band2score inspect "input/My Song.band" --output "output/inspection.json"
-band2score convert "input/My Song.band.zip"
+# Planned conversion command
+# band2score convert "input/My Song.band.zip"
 ```
 
-For work today, the implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
+Inspection writes JSON to stdout by default. With `--output`, choose a new file outside the source package. The report includes source signatures, offsets, candidate track associations, pitched notes, raw automation and diagnostics. [Inspection format and evidence](prd/phase-1-format-notes.md)
+
+The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
 
 ## MVP scope
 
@@ -31,8 +47,8 @@ For work today, the implementation plan includes a baseline command for the expe
 | `phase_0_scripts/` | Experimental parser, score generator, and notation patches used to establish the baseline |
 | `fixtures/` | Reference scores, saved parser snapshots, and historical experiments |
 | `prd/` | Requirements and implementation plan |
-| `src/band2score/` | Planned package, organized by processing stage |
-| `tests/` | Planned layer tests, synthetic cases, and end-to-end regressions |
+| `src/band2score/` | Python package, organized by processing stage |
+| `tests/` | Layer tests, synthetic cases, and local-project regressions |
 
 The target package layout grows as each stage is implemented.
 
