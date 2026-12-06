@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, and applies metadata overrides and measure crops. Score conversion is planned.
+**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, and normalizes pitched rhythms. Score conversion is planned.
 
 ## Installation
 
@@ -38,6 +38,15 @@ band2score inspect "input/<.band-file-name>.band" --timeline --output "output/ti
 ```
 
 The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. [Timing convention, support and baseline](prd/phase-2-timeline.md)
+
+## Inspect normalized rhythms
+
+```sh
+mkdir -p output
+band2score inspect "input/<.band-file-name>.band" --normalized --quantize 1/16 --output "output/rhythm.json"
+```
+
+The default binary grid is a sixteenth note. Choose `1/8`, `1/16`, or `1/32` with `--quantize`. The normalizer detects local triplets before snapping and reports their group and slot. Each event includes original and adjusted timing; check `rhythm_diagnostics` for collisions, omitted clipped fragments, and timing preserved off the grid. Cropping and metadata overrides also work with `--normalized`. [Phase 4 policy and regression evidence](prd/phase-4-rhythm.md)
 
 ## Crop a timeline and override metadata
 
