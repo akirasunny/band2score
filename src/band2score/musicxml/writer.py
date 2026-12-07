@@ -93,6 +93,10 @@ def symbol_xml(measure, s, voice, staff):
                 element(notation, "tuplet", type=kind)
 
 
+def hidden_rest(symbol):
+    return symbol["kind"] == "rest" and not symbol.get("visible", True)
+
+
 def serialize(score):
     root = ET.Element("score-partwise", version="4.0")
     listing = element(root, "part-list")
@@ -132,13 +136,22 @@ def serialize(score):
                     if event["kind"] == "tempo":
                         tempo(measure, event)
             for voice, (staff, bars) in enumerate(lanes,1):
+                symbols = bars[idx]["symbols"]
+                if all(hidden_rest(symbol) for symbol in symbols):
+                    continue
                 if cursor > lo:
                     element(element(measure, "backup"), "duration", cursor-lo)
                 cursor = lo
-                for symbol in bars[idx]["symbols"]:
+                for symbol in symbols:
                     if symbol["start_tick"] != cursor:
                         raise ValueError(f"Voice {voice} has a timing gap in {name} measure {idx+1}")
-                    symbol_xml(measure, symbol, voice, staff)
+                    if hidden_rest(symbol):
+                        forward = element(measure, "forward")
+                        element(forward, "duration", symbol["end_tick"] - cursor)
+                        element(forward, "voice", voice)
+                        element(forward, "staff", staff)
+                    else:
+                        symbol_xml(measure, symbol, voice, staff)
                     cursor = symbol["end_tick"]
                 if cursor != hi:
                     raise ValueError(f"Incomplete measure {idx+1} in {name}")

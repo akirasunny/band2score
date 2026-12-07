@@ -108,6 +108,13 @@ class MusicXMLTests(unittest.TestCase):
             self.assertEqual(data,other.read_bytes())
         rhythm = normalize(build_timeline(inspect_project(PROJECT)))
         expected = Counter((e["track_name_candidate"],e["onset_tick"],e["end_tick"],e["pitch"]) for e in rhythm["events"])
+        root = ET.fromstring(data)
+        self.assertEqual(root.findall(".//note[@print-object='no']/rest"), [])
+        melody_id = next(p.get("id") for p in root.findall("part-list/score-part") if p.findtext("part-name") == "Melody")
+        opening = root.find(f"part[@id='{melody_id}']/measure")
+        self.assertEqual(len(opening.findall("note/rest[@measure='yes']")), 1)
+        self.assertIsNone(opening.find("backup"))
+        self.assertTrue(root.findall(".//forward/voice"))
         actual,marks = read_score(self,data)
         self.assertEqual(expected,actual)
         self.assertEqual([(tick,value) for _,tick,kind,value in marks if kind=="tempo"],
