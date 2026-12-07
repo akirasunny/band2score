@@ -19,3 +19,5 @@ fixtures/
 phase_0_scripts/
 input/
 output/
+# Editable installation metadata
+*.egg-info/
