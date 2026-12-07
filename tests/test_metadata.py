@@ -130,3 +130,55 @@ class MetadataBaseline(unittest.TestCase):
             self.assertEqual(result["crop"]["original_start_tick"], 23040)
             key = next(e for e in result["metadata"] if e["kind"] == "key")
             self.assertEqual((key["tick"], key["mode"], key["source"]), (0, "minor", "override"))
+
+
+class SingleTempoLaneTests(unittest.TestCase):
+    def test_discrete_and_ramp_records_are_retained(self):
+        from struct import pack_into
+        data = bytearray(36 + 3*32)
+        pack_into("<I", data, 28, 3*32)
+        for i, (flag, value) in enumerate([(0, 670000), (0x40, 637563), (0, 530000)]):
+            at = 36 + i*32
+            data[at] = 0x60
+            data[at+15] = flag
+            pack_into("<I", data, at+4, 38400+i*480)
+            pack_into("<I", data, at+16, value)
+        clock = dict(tempo_sequence_offsets=[0], source_origin_ticks=38400)
+        def tempos():
+            return [(e["tick"], e["raw_bpm_ten_thousandths"]) for e in
+                    project_metadata(data, clock, "MetaData.plist", None)["events"]]
+        self.assertEqual(tempos(), [(0,670000), (480,637563), (960,530000)])
+        data[36+32+15] = 0x81
+        self.assertEqual(tempos(), [])
+
+
+    @unittest.skipUnless((ROOT/"input/M12 名二子說_score.band").exists() and
+                         (ROOT/"fixtures/名二子說 v5.musicxml").exists(), "local M12 evidence unavailable")
+    def test_m12_reference_through_arrangement_and_export(self):
+        project = ROOT/"input/M12 名二子說_score.band"
+        def marks(path):
+            part = ET.parse(path).find("part")
+            result = []
+            for m in part.findall("measure"):
+                base = (int(m.get("number"))-1)*3840
+                cursor = 0
+                for node in m:
+                    if node.tag in ("backup","forward","note") and node.find("chord") is None:
+                        cursor += int(node.findtext("duration"))*(-1 if node.tag=="backup" else 1)
+                    sound = node if node.tag=="sound" else node.find("sound")
+                    if sound is not None and sound.get("tempo"):
+                        result.append((base+cursor+int(node.findtext("offset","0")),Decimal(sound.get("tempo"))))
+            return result
+        expected = marks(ROOT/"fixtures/名二子說 v5.musicxml")
+        self.assertEqual(len(expected),18)
+        with TemporaryDirectory() as temp:
+            output = Path(temp)/"score.musicxml"
+            arranged = Path(temp)/"arranged.json"
+            main(["inspect", str(project), "--arranged", "-o", str(arranged)])
+            events = json.loads(arranged.read_text())["tempo_directions"]
+            self.assertEqual([(e["tick"], Decimal(e["raw_bpm_ten_thousandths"])/10000) for e in events], expected)
+            from contextlib import redirect_stderr, redirect_stdout
+            from io import StringIO
+            with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                main(["convert", str(project), "-o", str(output)])
+            self.assertEqual(marks(output), [(t, bpm.to_integral_value(rounding=ROUND_HALF_UP)) for t,bpm in expected])
