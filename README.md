@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and spells single-voice measures. Score conversion is planned.
+**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and exports arranged pitched parts as editable MusicXML.
 
 ## Installation
 
@@ -19,16 +19,25 @@ To run the test suite in the same shell, use `python -m unittest discover -s tes
 
 ## Working with project files
 
-In CLI examples, replace `<.band-file-name>` with the project name without its extension. Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The planned converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/<.band-file-name>.band` and `input/<.band-file-name>.band.zip` map to `output/<.band-file-name>.musicxml`. Use `--output` to choose a different destination.
+In CLI examples, replace `<.band-file-name>` with the project name without its extension. Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/<.band-file-name>.band` and `input/<.band-file-name>.band.zip` map to `output/<.band-file-name>.musicxml`. Use `--output` to choose a different destination.
 
 ```sh
 mkdir -p output
 band2score inspect "input/<.band-file-name>.band" --output "output/inspection.json"
-# Planned conversion command
-# band2score convert "input/<.band-file-name>.band.zip"
+band2score convert "input/<.band-file-name>.band.zip"
 ```
 
 Inspection writes JSON to stdout by default. With `--output`, choose a new file outside the source package. The report includes source signatures, offsets, candidate track associations, pitched notes, raw automation and diagnostics. Local phase notes: `prd/phases/phase-1-format-notes.md`.
+
+## Export a pitched score
+
+```sh
+band2score convert "input/<.band-file-name>.band" --pitched-only
+```
+
+For a project containing Drummer tracks, `--pitched-only` confirms their exclusion and the CLI lists their names. For a pitched project this flag is optional. The converter creates the output directory and requires a new destination filename. Use `--output` for another location. Conversion accepts the same quantization, measure-crop, metadata override and staff override options as the arranged view.
+
+The exporter reports any written timing adjustments on stderr with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times. Individual notation applications can interpret these offsets differently. See the local report in `prd/phases/phase-7-musicxml.md`.
 
 ## Inspect a pitched timeline
 
