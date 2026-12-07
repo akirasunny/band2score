@@ -19,5 +19,9 @@ fixtures/
 phase_0_scripts/
 input/
 output/
+
+# Phase-level prds
+prd/phases
+
 # Editable installation metadata
 *.egg-info/
