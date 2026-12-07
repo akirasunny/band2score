@@ -78,7 +78,7 @@ class ProjectTests(unittest.TestCase):
         archive = self.archive([("example.band/ProjectData", data)])
         with redirect_stdout(io.StringIO()) as stream:
             self.assertEqual(main(["inspect", str(self.project)]), 0)
-        output = self.root / "result.json"
+        output = self.root / "output" / "nested" / "result.json"
         self.assertEqual(main(["inspect", str(archive), "-o", str(output)]), 0)
         self.assertEqual(stream.getvalue(), output.read_text())
         self.assertEqual(json.loads(stream.getvalue())["sha256"], sha256(data).hexdigest())
