@@ -93,6 +93,12 @@ Pass `--metadata-overrides "<metadata-file-name>.json"` with `--timeline` to set
 ]
 ```
 
+Key overrides can use `measure` in place of `tick`. Measure numbers are one-based on the original timeline before cropping. Use one decimal place: `"87.0"` is the start of measure 87, and `"87.5"` is halfway through it (beat 3 in 4/4). The effective meter, including any tick-based meter overrides, determines the length of that bar. Each key stays in effect until the next entry. [M12 five-key configuration](examples/m12-key-signatures.json)
+
+```sh
+band2score convert "input/<.band-file-name>.band" --metadata-overrides examples/m12-key-signatures.json --output "output/<.band-file-name>-keys.musicxml"
+```
+
 Tempo entries accept fractional input and report the nearest whole BPM. For example, 67.1649 becomes 67 and 68.5 becomes 69. The timeline retains the source of every effective metadata event. Local phase notes: `prd/phases/phase-3-metadata.md`.
 
 The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
@@ -133,4 +139,4 @@ Both exporters share the timeline. MusicXML consumes the notation model after no
 
 ## Acceptance
 
-Compare pitches, attacks, durations, and metadata against verified project evidence. Check representative passages in MuseScore Studio for readability, including the Arpeggios triplets in 無可奈何 and the Piano2 rests in 名二子說. The brief identifies which musical properties the user has accepted and which passages still need correction. [MVP requirements](<prd/GarageBand to MusicXML Converter — MVP v2.md>) · [Phased implementation plan](prd/implementation-plan.md)
+Compare pitches, attacks, durations, and metadata against verified project evidence. In MuseScore Studio, check that triplet groupings are clear and that parallel voices display only the rests a player needs to read. The brief identifies which musical properties the user has accepted and which passages still need correction. [MVP requirements](<prd/GarageBand to MusicXML Converter — MVP v2.md>) · [Phased implementation plan](prd/implementation-plan.md)

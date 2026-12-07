@@ -1,19 +1,25 @@
 """Merge metadata on the original clock and crop all timeline positions together."""
 
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
-def override_events(values):
+def override_events(values, metadata=(), quarter=None):
     if not isinstance(values, list):
         raise ValueError("Metadata overrides must be a JSON array")
     events = []
     seen = set()
     fields = dict(tempo=["bpm"], meter=["beats", "beat_type"], key=["tonic", "mode"])
     for index, item in enumerate(values):
-        if not isinstance(item, dict) or type(item.get("tick")) is not int or item["tick"] < 0:
+        if not isinstance(item, dict):
+            raise ValueError(f"Expected an override object at index {index}")
+        position = "measure" if "measure" in item else "tick"
+        if position == "tick" and (type(item.get("tick")) is not int or item["tick"] < 0):
             raise ValueError(f"Invalid override tick at index {index}")
+        if position == "measure" and item.get("kind") != "key":
+            raise ValueError("Measure positions are supported for key overrides only")
         kind = item.get("kind")
-        if not isinstance(kind, str) or kind not in fields or set(item) != {"kind", "tick", *fields[kind]}:
+        if not isinstance(kind, str) or kind not in fields or set(item) != {"kind", position, *fields[kind]}:
             raise ValueError(f"Invalid override fields at index {index}")
         event = dict(item, source="override", override_index=index)
         if kind == "tempo":
@@ -34,11 +40,31 @@ def override_events(values):
               ("C", "C#", "Db", "D", "D#", "Eb", "E", "Fb", "E#", "F", "F#", "Gb", "G", "G#", "Ab",
                "A", "A#", "Bb", "B", "Cb", "B#") or item["mode"] not in ("major", "minor")):
             raise ValueError("Invalid override key")
-        key = (item["tick"], kind)
+        events.append(event)
+
+    meters = {e["tick"]: e for e in (*metadata, *events) if e["kind"] == "meter"}
+    ordered = [meters[t] for t in sorted(meters)]
+    for event in events:
+        if "measure" in event:
+            match = re.fullmatch(r"([1-9][0-9]*)(?:\.([0-9]))?", str(event["measure"]))
+            if not match:
+                raise ValueError("Measure positions must be positive and have at most one decimal place")
+            number = int(match[1])
+            tenth = int(match[2] or 0)
+            if not ordered or ordered[0]["tick"] != 0 or quarter is None:
+                raise ValueError("Measure positions require an opening meter; supply a meter override at tick 0")
+            _, start = measure_boundary(ordered, quarter, measure=number)
+            delta = 0
+            if tenth:
+                _, end = measure_boundary(ordered, quarter, measure=number+1)
+                delta, remainder = divmod((end-start)*tenth, 10)
+                if remainder:
+                    raise ValueError("Fractional measure position is not representable in integer ticks")
+            event.update(tick=start+delta, measure=f"{number}.{tenth}")
+        key = (event["tick"], event["kind"])
         if key in seen:
             raise ValueError(f"Duplicate override at {key}")
         seen.add(key)
-        events.append(event)
     return events
 
 
@@ -74,7 +100,7 @@ def apply_metadata(timeline, report, overrides, start_measure, auto_crop):
     source = report.get("metadata", {})
     log = list(source.get("diagnostics", []))
     merged = {(e["tick"], e["kind"]): e for e in source.get("events", [])}
-    for event in override_events(overrides):
+    for event in override_events(overrides, source.get("events", []), timeline["ticks_per_quarter_candidate"]):
         key = (event["tick"], event["kind"])
         if key in merged:
             log.append(dict(reason="metadata_overridden", original=merged[key], override_index=event["override_index"]))

@@ -1,0 +1,7 @@
+[
+  {"kind": "key", "measure": "1.0",  "tonic": "C",  "mode": "major"},
+  {"kind": "key", "measure": "43.0", "tonic": "Eb", "mode": "major"},
+  {"kind": "key", "measure": "84.0", "tonic": "F",  "mode": "major"},
+  {"kind": "key", "measure": "87.5", "tonic": "G",  "mode": "major"},
+  {"kind": "key", "measure": "88.5", "tonic": "A",  "mode": "major"}
+]
