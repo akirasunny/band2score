@@ -79,4 +79,4 @@ Place original GarageBand packages and ZIP archives in `input/` and write genera
 | `tests/` | Proposed layer tests and end-to-end regressions. Keep small synthetic inputs under version control here |
 | `pyproject.toml`, `README.md` | Planned packaging, CLI entry point, setup and usage |
 
-Use packages under `src/band2score/`. Project selection and raw decoding belong in `parser/`, region playback in `timeline/`, rhythmic and notation decisions in `normalization/`, and serialization and percussion append in `musicxml/`. Add the optional `midi/` exporter when scheduled. See the [Phase 0 audit](phase-0-audit.md) for the reproduced baseline and Phase 1 handoff.
+Use packages under `src/band2score/`. Project selection and raw decoding belong in `parser/`, region playback in `timeline/`, rhythmic and notation decisions in `normalization/`, and serialization and percussion append in `musicxml/`. Add the optional `midi/` exporter when scheduled. See the local Phase 0 audit in `prd/phases/phase-0-audit.md` for the reproduced baseline and Phase 1 handoff.

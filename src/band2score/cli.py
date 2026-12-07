@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import zipfile
 
+from .normalization.arrangement import arrange
 from .normalization.notation import notation
 from .normalization.rhythm import normalize
 from .parser.decoder import decode
@@ -30,6 +31,8 @@ def main(argv=None):
     inspect.add_argument("project", type=Path)
     inspect.add_argument("-o", "--output", type=Path, help="write JSON to a new file (default: stdout)")
     views = inspect.add_mutually_exclusive_group()
+    views.add_argument("--arranged", action="store_true", help="emit pitched arrangement JSON")
+    inspect.add_argument("--staff-overrides", type=Path, help="JSON object mapping tracks to treble, bass or grand")
     views.add_argument("--notation", action="store_true", help="emit single-voice notation JSON")
     inspect.add_argument("--measure", type=int, action="append", help="show a notation measure (repeatable)")
     views.add_argument("--normalized", action="store_true", help="emit normalized pitched rhythms")
@@ -40,13 +43,15 @@ def main(argv=None):
     crop.add_argument("--trim-empty-leading", action="store_true", help="crop complete empty leading measures")
     inspect.add_argument("--metadata-overrides", type=Path, help="JSON array of tick-positioned tempo, key or meter events")
     args = parser.parse_args(argv)
-    if args.measure and not args.notation:
-        parser.error("--measure requires --notation")
-    rhythmic_view = args.normalized or args.notation
+    if args.staff_overrides and not args.arranged:
+        parser.error("--staff-overrides requires --arranged")
+    if args.measure and not (args.notation or args.arranged):
+        parser.error("--measure requires --notation or --arranged")
+    rhythmic_view = args.normalized or args.notation or args.arranged
     if args.quantize and not rhythmic_view:
-        parser.error("--quantize requires --normalized or --notation")
+        parser.error("--quantize requires --normalized, --notation or --arranged")
     if not (args.timeline or rhythmic_view) and (args.start_measure is not None or args.trim_empty_leading or args.metadata_overrides):
-        parser.error("Metadata overrides and cropping require --timeline, --normalized or --notation")
+        parser.error("Metadata overrides and cropping require a timeline or notation view")
     try:
         if args.output and args.project.is_dir() and args.output.resolve().is_relative_to(args.project.resolve()):
             raise ValueError("Inspection output must be outside the source package")
@@ -59,6 +64,9 @@ def main(argv=None):
                                     auto_crop=args.trim_empty_leading)
         if rhythmic_view:
             report = normalize(report, args.quantize or "1/16")
+        if args.arranged:
+            layouts = json.loads(args.staff_overrides.read_text(encoding="utf-8")) if args.staff_overrides else {}
+            report = arrange(report, layouts, args.measure)
         if args.notation:
             report = notation(report, args.measure)
         result = json.dumps(report, ensure_ascii=False, indent=2)
