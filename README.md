@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and spells single-voice measures. Score conversion is planned.
+**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and exports arranged pitched parts as editable MusicXML.
 
 ## Installation
 
@@ -19,16 +19,25 @@ To run the test suite in the same shell, use `python -m unittest discover -s tes
 
 ## Working with project files
 
-In CLI examples, replace `<.band-file-name>` with the project name without its extension. Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The planned converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/<.band-file-name>.band` and `input/<.band-file-name>.band.zip` map to `output/<.band-file-name>.musicxml`. Use `--output` to choose a different destination.
+In CLI examples, replace `<.band-file-name>` with the project name without its extension. Place a GarageBand package (`.band`) or zipped package (`.band.zip`) in `input/`. The converter reads the source in place and writes a score with the same base name under `output/`. For example, both `input/<.band-file-name>.band` and `input/<.band-file-name>.band.zip` map to `output/<.band-file-name>.musicxml`. Use `--output` to choose a different destination.
 
 ```sh
 mkdir -p output
 band2score inspect "input/<.band-file-name>.band" --output "output/inspection.json"
-# Planned conversion command
-# band2score convert "input/<.band-file-name>.band.zip"
+band2score convert "input/<.band-file-name>.band.zip"
 ```
 
-Inspection writes JSON to stdout by default. With `--output`, choose a new file outside the source package. The report includes source signatures, offsets, candidate track associations, pitched notes, raw automation and diagnostics. [Inspection format and evidence](prd/phase-1-format-notes.md)
+Inspection writes JSON to stdout by default. With `--output`, choose a new file outside the source package. The report includes source signatures, offsets, candidate track associations, pitched notes, raw automation and diagnostics. Local phase notes: `prd/phases/phase-1-format-notes.md`.
+
+## Export a pitched score
+
+```sh
+band2score convert "input/<.band-file-name>.band" --pitched-only
+```
+
+For a project containing Drummer tracks, `--pitched-only` confirms their exclusion and the CLI lists their names. For a pitched project this flag is optional. The converter creates the output directory and requires a new destination filename. Use `--output` for another location. Conversion accepts the same quantization, measure-crop, metadata override and staff override options as the arranged view.
+
+The exporter reports any written timing adjustments on stderr with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times. Individual notation applications can interpret these offsets differently. See the local report in `prd/phases/phase-7-musicxml.md`.
 
 ## Inspect a pitched timeline
 
@@ -37,7 +46,7 @@ mkdir -p output
 band2score inspect "input/<.band-file-name>.band" --timeline --output "output/timeline.json"
 ```
 
-The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. [Timing convention, support and baseline](prd/phase-2-timeline.md)
+The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. Local phase notes: `prd/phases/phase-2-timeline.md`.
 
 ## Inspect normalized rhythms
 
@@ -46,7 +55,7 @@ mkdir -p output
 band2score inspect "input/<.band-file-name>.band" --normalized --quantize 1/16 --output "output/rhythm.json"
 ```
 
-The default binary grid is a sixteenth note. Choose `1/8`, `1/16`, or `1/32` with `--quantize`. The normalizer detects local triplets before snapping and reports their group and slot. Each event includes original and adjusted timing; check `rhythm_diagnostics` for collisions, omitted clipped fragments, and timing preserved off the grid. Cropping and metadata overrides also work with `--normalized`. [Phase 4 policy and regression evidence](prd/phase-4-rhythm.md)
+The default binary grid is a sixteenth note. Choose `1/8`, `1/16`, or `1/32` with `--quantize`. The normalizer detects local triplets before snapping and reports their group and slot. Each event includes original and adjusted timing; check `rhythm_diagnostics` for collisions, omitted clipped fragments, and timing preserved off the grid. Cropping and metadata overrides also work with `--normalized`. Local phase notes: `prd/phases/phase-4-rhythm.md`.
 
 ## Review written measures
 
@@ -55,7 +64,15 @@ mkdir -p output
 band2score inspect "input/<.band-file-name>.band" --notation --measure 81 --measure 82 --output "output/notation.json"
 ```
 
-Omit `--measure` for the full project. Measure numbers start at 1 on the current timeline, including after a crop. Each track contains written notes, rests, tie endpoints, beam levels and tuplet groups. Check `notation_diagnostics` for overlapping notes awaiting voice assignment and intervals that could not be spelled exactly. The measure filter selects the displayed bars; diagnostics cover the full project. [Phase 5 spelling rules and passage checks](prd/phase-5-notation.md)
+Omit `--measure` for the full project. Measure numbers start at 1 on the current timeline, including after a crop. Each track contains written notes, rests, tie endpoints, beam levels and tuplet groups. Check `notation_diagnostics` for overlapping notes awaiting voice assignment and intervals that could not be spelled exactly. The measure filter selects the displayed bars; diagnostics cover the full project. Local phase notes: `prd/phases/phase-5-notation.md`.
+
+## Review an arranged part
+
+```sh
+band2score inspect "input/<.band-file-name>.band" --arranged --output "output/arrangement.json"
+```
+
+The arranged view groups compatible pitches into chords, assigns independent voices, and spells each attack using its active key. Use `--measure` to select bars. Pass `--staff-overrides "<staff-file-name>.json"` with a JSON object such as `{"Piano2":"grand","Koto":"bass","Harp":"treble"}`, using track names present in your project. Each voice has an exact clock; auxiliary rests carry a visibility flag. Inspect `arrangement_diagnostics` for off-grid intervals. Phase reports live locally under `prd/phases/`.
 
 ## Crop a timeline and override metadata
 
@@ -76,7 +93,7 @@ Pass `--metadata-overrides "<metadata-file-name>.json"` with `--timeline` to set
 ]
 ```
 
-Tempo entries accept fractional input and report the nearest whole BPM. For example, 67.1649 becomes 67 and 68.5 becomes 69. The timeline retains the source of every effective metadata event. [Phase 3 timing evidence and crop rules](prd/phase-3-metadata.md)
+Tempo entries accept fractional input and report the nearest whole BPM. For example, 67.1649 becomes 67 and 68.5 becomes 69. The timeline retains the source of every effective metadata event. Local phase notes: `prd/phases/phase-3-metadata.md`.
 
 The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
 
