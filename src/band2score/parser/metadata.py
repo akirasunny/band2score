@@ -28,7 +28,9 @@ def project_metadata(data, clock, plist_name, plist_data):
         else:
             diagnostics.append(dict(reason="invalid_metadata_plist", path=plist_name))
 
-    for q in clock["tempo_sequence_offsets"]:
+    sequence_offsets = clock["tempo_sequence_offsets"]
+    single_lane = len(sequence_offsets) == 1
+    for q in sequence_offsets:
         active = []
         flags = []
         try:
@@ -38,7 +40,7 @@ def project_metadata(data, clock, plist_name, plist_data):
                     continue
                 flag = data[at + 15]
                 flags.append(flag)
-                if flag == 1:
+                if flag == 1 or (single_lane and flag in (0x00, 0x40)):
                     value = uint(data, at + 16, 4, end)
                     bpm = (value + 5000) // 10000
                     if bpm == 0:
@@ -51,8 +53,13 @@ def project_metadata(data, clock, plist_name, plist_data):
             continue
         lanes.append(dict(offset=q, flags=flags, events=active))
 
-    # The verified lane has exclusively active flags. Shadow lanes also have an active opening event.
-    candidates = [lane for lane in lanes if lane["events"] and all(flag == 1 for flag in lane["flags"])]
+    # M01 has an all-0x01 lane plus shadow lanes. M12 uses a single
+    # 0x00/0x40 lane for both discrete marks and intermediate ramp points.
+    candidates = []
+    for lane in lanes:
+        flags = set(lane["flags"])
+        if lane["events"] and (flags == {1} or (single_lane and 0 in flags and flags <= {0, 0x40})):
+            candidates.append(lane)
     if len(candidates) == 1 and len(lanes) == len(clock["tempo_sequence_offsets"]):
         values = candidates[0]["events"]
         if len({e["tick"] for e in values}) == len(values):
