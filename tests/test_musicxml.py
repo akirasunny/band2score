@@ -144,3 +144,18 @@ class OffGridExportTests(unittest.TestCase):
         self.assertEqual(pieces[0]["start_tick"] + pieces[0]["attack"], 1040)
         self.assertEqual(pieces[-1]["end_tick"] + pieces[-1]["release"], 1520)
         self.assertTrue(all(a["end_tick"] == b["start_tick"] for a,b in zip(bar["symbols"], bar["symbols"][1:])))
+
+    def test_short_note_uses_following_rest_and_retains_release(self):
+        from band2score.normalization.export import resolve_bar
+
+        span = dict(kind="unresolved", reason="unspellable_interval")
+        bar = dict(number=1, start_tick=0, end_tick=3840, beat_ticks=960, beats=4, symbols=[
+            dict(span, start_tick=0, end_tick=26, notes=[dict(occurrence={"note_offset": 1})]),
+            dict(span, start_tick=26, end_tick=3840),
+        ])
+        resolve_bar(bar, 960, "Guzheng", [])
+        note, rest = bar["symbols"][:2]
+        self.assertEqual((note["type"], note["start_tick"], note["end_tick"]), ("64th", 0, 60))
+        self.assertEqual(note["end_tick"] + note["release"], 26)
+        self.assertEqual(rest["start_tick"], 60)
+        self.assertEqual(bar["symbols"][-1]["end_tick"], 3840)

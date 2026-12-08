@@ -100,7 +100,7 @@ def attach_loop_spans(data, records):
         except RecordError:
             continue
         for at in range(begin, end - 47, 16):
-            if (data[at:at + 4] != b" \0\0\0" or data[at + 13] != 22
+            if (data[at:at + 4] != b" \0\0\0" or data[at + 13] not in (22, 23)
                     or data[at + 23] != 0x89 or data[at + 39] != 0x88):
                 continue
             region_id = uint(data, at + 32, 4, end)

@@ -129,3 +129,25 @@ class EmbeddedLoopTests(unittest.TestCase):
             else:
                 self.assertEqual((period, length, len(events)), (3840, 228960, 239))
             self.assertEqual(max(e["end_tick"] for e in events), r["start_ticks"] + length)
+
+    def test_flag_23_arrangement_entry_for_flag_22_region(self):
+        from struct import pack_into
+        from band2score.parser.decoder import SEQUENCE, attach_loop_spans
+
+        header = bytearray(36)
+        header[:14] = SEQUENCE + bytes.fromhex("1700000004000000")
+        pack_into("<I", header, 28, 48)
+        entry = bytearray(48)
+        pack_into("<III", entry, 0, 32, 122880 + 34560, 84)
+        entry[13], entry[23], entry[39] = 23, 0x89, 0x88
+        pack_into("<II", entry, 28, 26880, 84)
+        timing = dict(start_ticks=122880, length_ticks=7680, source_offset_ticks=0)
+        region = dict(region_id=84, kind="pitched", playback_flag_candidate=22,
+                      timing_candidates=timing, offset=1, sequence_offset=2, sequence_id=3,
+                      name="Piano", notes=[note(4, 38400, 7680)])
+        attach_loop_spans(header + entry, [region])
+        report = dict(records=[region], selected="ProjectData", sha256="example", warnings=[],
+                      metadata_candidates=dict(ticks_per_quarter=960, source_origin_ticks=38400))
+        events = build_timeline(report)["events"]
+        self.assertEqual([(e["onset_tick"], e["end_tick"]) for e in events],
+                         [(122880, 130560), (130560, 138240), (138240, 145920), (145920, 149760)])

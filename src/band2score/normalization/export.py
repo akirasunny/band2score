@@ -18,6 +18,9 @@ def resolve_bar(bar, quarter, track, issues):
                 and (s["start_tick"] - bar["start_tick"]) % step
                 and (s["end_tick"] - s["start_tick"]) % step == 0):
             adjustable[i] = True
+    def snap(tick):
+        return bar["start_tick"] + ((tick-bar["start_tick"] + step//2)//step)*step
+
     written = []
     for i, symbol in enumerate(symbols):
         if not adjustable[i]:
@@ -26,11 +29,13 @@ def resolve_bar(bar, quarter, track, issues):
         if symbol["kind"] == "unresolved" and symbol["reason"] not in ("unspellable_interval", "unspellable_occurrence"):
             raise ValueError(f"Unresolved material in {track} measure {bar['number']}")
         start, end = symbol["start_tick"], symbol["end_tick"]
-        def snap(tick):
-            return bar["start_tick"] + ((tick-bar["start_tick"] + step//2)//step)*step
-        a = snap(start) if i and adjustable[i-1] else start
+        a = written[-1]["end_tick"] if written else start
         b = snap(end) if i+1 < len(symbols) and adjustable[i+1] else end
         notes = symbol.get("notes", [])
+        if notes and b == a and i+1 < len(symbols) and adjustable[i+1]:
+            rest = symbols[i+1]
+            if not rest.get("notes") and a + step < rest["end_tick"]:
+                b = a + step
         pieces = spell(a,b,bar,vocabulary(quarter,False),not notes) if b > a else None
         if not pieces:
             raise ValueError(f"No lossless attack-preserving spelling in {track} at tick {start}")
