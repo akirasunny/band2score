@@ -76,10 +76,13 @@ class PercussionExportTests(unittest.TestCase):
             for path in (full,appended):
                 root = ET.parse(path).getroot()
                 self.assertEqual(attacks(root),expected)
-                self.assertEqual(len(root.findall("part")),8)
+                self.assertEqual(len(root.findall("part")),9)
+                names = [p.findtext("part-name") for p in root.findall("part-list/score-part")]
+                self.assertIn("Guzheng1", names)
+                self.assertIn("Guzheng2", names)
                 for tag in ("part","part-list/score-part"):
                     self.assertEqual([ET.tostring(x).rstrip() for x in orig.findall(tag)],
-                                     [ET.tostring(x).rstrip() for x in root.findall(tag)[:6]])
+                                     [ET.tostring(x).rstrip() for x in root.findall(tag)[:len(orig.findall(tag))]])
                 self.assertEqual(len(root.findall(".//clef[sign='percussion']")),2)
                 self.assertGreater(len(root.findall(".//note[notehead='x']")),0)
             altered = Path(tmp)/"bad.xml"

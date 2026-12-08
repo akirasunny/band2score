@@ -117,6 +117,51 @@ def attach_loop_spans(data, records):
             loops[region_id]["loop_playback_length_ticks"] = lengths[0]
 
 
+def attach_track_names(data, records):
+    # The instrument environment object and the region header reference the same
+    # track ID. Region labels are independently editable in GarageBand.
+    names = {}
+    marker = b"ivnE" + bytes.fromhex("0c0014000000")
+    for match in re.finditer(marker, data):
+        at = match.start()
+        if at + 196 > len(data):
+            continue
+        length = uint(data, at + 194, 2, len(data))
+        if not length or at + 196 + length > len(data):
+            continue
+        try:
+            name = data[at + 196:at + 196 + length].decode()
+        except UnicodeDecodeError:
+            continue
+        names[uint(data, at + 10, 4, len(data))] = name
+
+    pitched = [r for r in records if r["kind"] == "pitched"]
+    owners = {}
+    for r in pitched:
+        if "timing_candidates" in r:
+            track_id = uint(data, r["sequence_offset"] - 111, 4, len(data))
+            if track_id in names:
+                r.update(track_id=track_id, track_name=names[track_id])
+        owners.setdefault(r.get("track_name", r["name"]), set()).add(r.get("track_id"))
+    # JSON part maps and staff overrides use unique string keys. Keep the
+    # display name separately so two identically named parts retain their labels.
+    used = set(owners)
+    keys = {}
+    for r in pitched:
+        name = r.get("track_name", r["name"])
+        track_id = r.get("track_id")
+        if len(owners[name]) > 1 and track_id is not None:
+            if track_id not in keys:
+                key = f"{name} [track {track_id}]"
+                while key in used:
+                    key += "_"
+                used.add(key)
+                keys[track_id] = key
+            r["track_key"] = keys[track_id]
+        else:
+            r["track_key"] = name
+
+
 def decode(data):
     if not data.startswith(MAGIC):
         raise ValueError("Unsupported ProjectData signature at offset 0")
@@ -131,12 +176,13 @@ def decode(data):
     if not offsets:
         warnings.append(dict(offset=4, message="No supported region markers"))
     attach_loop_spans(data, records)
+    attach_track_names(data, records)
     tracks = {}
     counts = dict(pitched=0, automation=0, drummer_candidate=0, unsupported=0)
     for record in records:
         counts[record["kind"]] += 1
         if record["kind"] in ("pitched", "drummer_candidate"):
-            tracks.setdefault(record["name"], []).append(record["offset"])
+            tracks.setdefault(record.get("track_key", record["name"]), []).append(record["offset"])
     return dict(records=records, track_name_candidates=tracks, counts={
         **counts, "region_markers": len(offsets),
         "cached_percussion_hits": sum(len(r.get("cached_hits", [])) for r in records),

@@ -92,7 +92,11 @@ class ProjectTimelineTests(unittest.TestCase):
             tracks, _, _, _ = extract(load(PROJECT))
         expected = Counter((name, *entry) for name, entries in tracks.items() for entry in entries)
         events = timeline["events"]
-        actual = Counter((e["track_name_candidate"], e["onset_tick"], e["end_tick"], e["pitch"]) for e in events)
+        # The legacy extractor labels events by region rather than by track.
+        from band2score.parser.decoder import decode
+        records = decode((PROJECT / "Alternatives/000/ProjectData").read_bytes())["records"]
+        labels = {r["offset"]: r["name"] for r in records}
+        actual = Counter((labels[e["region_offset"]], e["onset_tick"], e["end_tick"], e["pitch"]) for e in events)
         self.assertEqual(expected, actual)
         self.assertEqual(len(timeline["regions"]), 27)
         self.assertEqual(len(events), 1596)

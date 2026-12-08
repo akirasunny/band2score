@@ -19,6 +19,8 @@ class Region:
     source_offset_ticks: int
     # With an explicit period, repeat the source window beginning at source_offset_ticks.
     loop_period_ticks: int | None = None
+    track_id: int | None = None
+    track_name: str | None = None
 
 
 def place_region(region, sources, origin):
@@ -51,7 +53,7 @@ def place_region(region, sources, origin):
                 diagnostics.append({**identity, "reason": "outside_playback_window"})
                 continue
             onset = region.start_ticks + elapsed + start - source_start
-            events.append({**identity, "track_name_candidate": region.track_name_candidate,
+            events.append({**identity, "track_id": region.track_id, "track_name_candidate": region.track_name_candidate,
                            "source_tick": raw_start, "source_duration_ticks": note["duration_ticks"],
                            "pitch": note["pitch"], "velocity_candidate": note["velocity_candidate"],
                            "onset_tick": onset, "end_tick": onset + end - start})
@@ -84,8 +86,9 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
                 timing = dict(timing, loop_period_ticks=timing["length_ticks"],
                               length_ticks=record["loop_playback_length_ticks"])
             sources[record["sequence_offset"]] = record["notes"]
-            regions.append(Region(record["offset"], record["region_id"], record["name"],
-                                  record["sequence_offset"], record["sequence_id"], **timing))
+            regions.append(Region(record["offset"], record["region_id"], record.get("track_key", record["name"]),
+                                  record["sequence_offset"], record["sequence_id"], track_id=record.get("track_id"),
+                                  track_name=record.get("track_name"), **timing))
             continue
         diagnostics.append(dict(region_offset=record["offset"], sequence_offset=record["sequence_offset"],
                                 track_name_candidate=record.get("name"), region_id=record.get("region_id"),

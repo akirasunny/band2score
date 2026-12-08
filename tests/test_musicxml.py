@@ -120,7 +120,7 @@ class MusicXMLTests(unittest.TestCase):
         self.assertEqual([(tick,value) for _,tick,kind,value in marks if kind=="tempo"],
                          [(e["tick"],e["bpm"]) for e in rhythm["metadata"] if e["kind"]=="tempo"])
         root = ET.fromstring(data)
-        pid = next(p.get("id") for p in root.findall("part-list/score-part") if p.findtext("part-name")=="Arpeggios")
+        pid = next(p.get("id") for p in root.findall("part-list/score-part") if p.findtext("part-name")=="Piano2")
         for i in [*range(67,76),85]:
             bar = root.find(f"part[@id='{pid}']/measure[@number='{i}']")
             count = 3 if i==75 else 24
