@@ -90,9 +90,6 @@ class MusicXMLTests(unittest.TestCase):
     def test_convert_package_zip_and_full_round_trip(self):
         with TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             dest = Path(tmp)/"score.musicxml"
-            with self.assertRaises(SystemExit):
-                main(["convert",str(PROJECT),"-o",str(dest)])
-            self.assertFalse(dest.exists())
             main(["convert",str(PROJECT),"--pitched-only","-o",str(dest)])
             data = dest.read_bytes()
             with self.assertRaises(SystemExit):

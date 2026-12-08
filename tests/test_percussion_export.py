@@ -40,6 +40,19 @@ def attacks(root):
 
 
 class PercussionExportTests(unittest.TestCase):
+    def test_convert_project_without_drummer(self):
+        project = PROJECT.parent / "M01 不繫舟_score.band"
+        if not project.exists():
+            self.skipTest("local pitched project unavailable")
+        with TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            default, pitched = Path(tmp)/"default.xml", Path(tmp)/"pitched.xml"
+            main(["convert", str(project), "-o", str(default)])
+            main(["convert", str(project), "--pitched-only", "-o", str(pitched)])
+            self.assertEqual(default.read_bytes(), pitched.read_bytes())
+            root = ET.parse(default)
+            self.assertTrue(root.findall(".//note/pitch"))
+            self.assertFalse(root.findall(".//unpitched"))
+
     def test_mapping_triplets_extent_and_absent_cache(self):
         t = model([],3840)
         name = "Kit"
@@ -68,9 +81,12 @@ class PercussionExportTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()) as log:
             base,full,appended = (Path(tmp)/f"{name}.xml" for name in ("base","full","appended"))
             main(["convert",str(PROJECT),"--pitched-only","-o",str(base)])
-            main(["convert",str(PROJECT),"--include-drums","-o",str(full)])
+            main(["convert",str(PROJECT),"-o",str(full)])
             self.assertEqual(log.getvalue().count("shared_written_hit"),10)
             self.assertIn("unmapped_instrument",log.getvalue())
+            explicit = Path(tmp)/"explicit.xml"
+            main(["convert",str(PROJECT),"--include-drums","-o",str(explicit)])
+            self.assertEqual(full.read_bytes(), explicit.read_bytes())
             main(["append-drums",str(PROJECT),str(base),"-o",str(appended)])
             orig = ET.parse(base).getroot()
             for path in (full,appended):

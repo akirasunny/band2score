@@ -77,8 +77,13 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
         if timing is None:
             reason = "missing_region_timing"
         elif flag in (22, 23) and (not record.get("loop_playback_length_ticks")
-                                   or not timing["length_ticks"] or timing["source_offset_ticks"] != 0):
+                                   or not timing["length_ticks"]):
             reason = "unresolved_loop_period"
+        # Within one cycle a trimmed loop uses the same source window as a
+        # trimmed ordinary region. A later wrap needs a verified restart point.
+        elif (flag in (22, 23) and timing["source_offset_ticks"]
+              and record["loop_playback_length_ticks"] > timing["length_ticks"]):
+            reason = "unresolved_trimmed_loop_restart"
         elif flag not in (4, 5, 22, 23):
             reason = "unsupported_playback_flag"
         else:

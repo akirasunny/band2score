@@ -55,21 +55,21 @@ def main(argv=None):
     crop.add_argument("--start-measure", type=int, help="one-based original measure at which to start")
     crop.add_argument("--trim-empty-leading", action="store_true", help="crop complete empty leading measures")
     inspect.add_argument("--metadata-overrides", type=Path, help="JSON metadata overrides by tick, or by measure for keys")
-    convert = commands.add_parser("convert", help="write a pitched MusicXML score")
+    convert = commands.add_parser("convert", help="write a MusicXML score including available Drummer performances")
     convert.add_argument("project", type=Path)
     convert.add_argument("-o", "--output", type=Path)
     selection = convert.add_mutually_exclusive_group()
-    selection.add_argument("--include-drums", action="store_true", help="include cached Drummer percussion")
+    selection.add_argument("--include-drums", action="store_true", help="include cached Drummer percussion (default)")
     convert.add_argument("--omit-unavailable-drums", action="store_true", help="skip whole Drummer tracks with unusable regions")
     convert.add_argument("--kit-map", type=Path, help="per-track JSON percussion display overrides")
-    selection.add_argument("--pitched-only", action="store_true", help="explicitly exclude Drummer tracks")
+    selection.add_argument("--pitched-only", dest="include_drums", action="store_false", help="explicitly exclude Drummer tracks")
     convert.add_argument("--staff-overrides", type=Path)
     convert.add_argument("--metadata-overrides", type=Path, help="JSON metadata overrides by tick, or by measure for keys")
     convert.add_argument("--quantize", choices=("1/8", "1/16", "1/32"))
     crop = convert.add_mutually_exclusive_group()
     crop.add_argument("--start-measure", type=int)
     crop.add_argument("--trim-empty-leading", action="store_true")
-    convert.set_defaults(arranged=True, notation=False, timeline=False, normalized=False, measure=None)
+    convert.set_defaults(include_drums=True, arranged=True, notation=False, timeline=False, normalized=False, measure=None)
     append = commands.add_parser("append-drums", help="append percussion to an existing MusicXML score")
     append.add_argument("project", type=Path)
     append.add_argument("score", type=Path)
@@ -87,7 +87,7 @@ def main(argv=None):
     appending = args.command == "append-drums"
     include_drums = getattr(args,"include_drums",False)
     if (getattr(args,"kit_map",None) or getattr(args,"omit_unavailable_drums",False)) and not include_drums:
-        parser.error("Percussion options require --include-drums or append-drums")
+        parser.error("Percussion options cannot be used with --pitched-only")
     if converting and args.output is None:
         stem = args.project.name.removesuffix(".zip").removesuffix(".band")
         args.output = Path("output") / (stem + ".musicxml")
@@ -107,11 +107,9 @@ def main(argv=None):
             raise ValueError("Inspection output must be outside the source package")
         report = inspect_project(args.project)
         details.update(selected=report["selected"], sha256=report["sha256"], counts=report["counts"])
-        if converting:
+        if converting and not include_drums:
             drums = sorted({r["name"] for r in report["records"] if r["kind"] == "drummer_candidate"})
-            if drums and not (args.pitched_only or include_drums):
-                raise ValueError("Drummer tracks present; choose --include-drums or --pitched-only for: " + ", ".join(drums))
-            if drums and args.pitched_only:
+            if drums:
                 print("Excluded Drummer tracks:", ", ".join(drums), file=sys.stderr)
         if args.timeline or rhythmic_view:
             stage = "build_timeline"

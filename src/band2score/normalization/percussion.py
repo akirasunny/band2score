@@ -110,6 +110,8 @@ def percussion_parts(timeline, overrides, omit_unavailable=False):
             names.discard(d["track_name_candidate"])
             diagnostics.append(dict(track=d["track_name_candidate"], reason="omitted_unavailable_track",
                                     detail=d["reason"], region_offset=d["region_offset"]))
+    if not names:
+        return {}, 0, diagnostics
     quarter = timeline["ticks_per_quarter_candidate"]
     cut = (timeline.get("crop") or {}).get("original_start_tick", 0)
     grouped = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))

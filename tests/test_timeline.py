@@ -155,3 +155,18 @@ class EmbeddedLoopTests(unittest.TestCase):
         events = build_timeline(report)["events"]
         self.assertEqual([(e["onset_tick"], e["end_tick"]) for e in events],
                          [(122880, 130560), (130560, 138240), (138240, 145920), (145920, 149760)])
+
+    def test_trimmed_loop_within_one_cycle(self):
+        record = dict(region_id=1, kind="pitched", playback_flag_candidate=22,
+                      timing_candidates=dict(start_ticks=100, length_ticks=30, source_offset_ticks=20),
+                      loop_playback_length_ticks=30, offset=1, sequence_offset=2, sequence_id=3,
+                      name="Piano", notes=[note(4, 100, 20), note(5, 120, 30), note(6, 150, 5)])
+        report = dict(records=[record], selected="ProjectData", sha256="example", warnings=[],
+                      metadata_candidates=dict(ticks_per_quarter=960, source_origin_ticks=100))
+        for length in (30, 25):
+            record["loop_playback_length_ticks"] = length
+            events = build_timeline(report)["events"]
+            self.assertEqual([(e["note_offset"], e["onset_tick"], e["end_tick"]) for e in events],
+                             [(5, 100, 100 + length)])
+        record["loop_playback_length_ticks"] = 31
+        self.assertEqual(build_timeline(report)["diagnostics"][0]["reason"], "unresolved_trimmed_loop_restart")
