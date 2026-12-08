@@ -46,8 +46,8 @@ def resolve_bar(bar, quarter, track, issues):
             else:
                 piece["visible"] = symbol.get("visible", True)
         if notes:
-            pieces[0]["attack"] = start-a
-            pieces[-1]["release"] = end-b
+            pieces[0]["attack"] = start-a + symbol.get("attack", 0)
+            pieces[-1]["release"] = end-b + symbol.get("release", 0)
         written.extend(pieces)
         issues.append(dict(track=track, measure=bar["number"], original=[start,end], written=[a,b],
                            occurrences=[n["occurrence"] for n in notes]))

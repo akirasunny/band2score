@@ -4,6 +4,7 @@ from collections import defaultdict
 from statistics import median
 
 from .notation import measures, occurrence, spell_track
+from .rhythm import nearest
 
 NATURALS = dict(C=0, D=2, E=4, F=5, G=7, A=9, B=11)
 FIFTHS = dict(C=0, D=2, E=4, F=-1, G=1, A=3, B=5)
@@ -69,6 +70,85 @@ def staff_groups(events, layout):
     return layout, staffs
 
 
+def written_legato(events, quarter):
+    """Spell slight overlaps between single, grid-aligned melodic attacks."""
+    ordered = sorted(events, key=lambda e: e["onset_tick"])
+    sounding_until = -1
+    for i, event in enumerate(ordered[:-1]):
+        following = ordered[i + 1]
+        start, end = event["onset_tick"], event["end_tick"]
+        next_tick = following["onset_tick"]
+        spacing = next_tick - start
+        overlap = end - next_tick
+        if (sounding_until <= start and spacing in (quarter // 2, quarter)
+                and start % (quarter // 2) == 0 and 0 < overlap <= quarter // 16
+                and event["region_offset"] == following["region_offset"]
+                and not event["tuplet"] and not following["tuplet"]
+                and (i + 2 == len(ordered) or ordered[i + 2]["onset_tick"] > next_tick)):
+            ordered[i] = dict(event, end_tick=next_tick, legato_release=overlap)
+            end = next_tick
+        sounding_until = max(sounding_until, end)
+    return ordered
+
+
+def written_phrases(events, quarter, bars):
+    """Recognize contiguous, single-note phrases before assigning written voices."""
+    notes = written_legato(events, quarter)
+    eighth, third = quarter // 2, quarter // 3
+    i = bar_index = 0
+    while i < len(notes):
+        first = notes[i]
+        start = first["onset_tick"]
+        while bar_index + 1 < len(bars) and bars[bar_index]["end_tick"] <= start:
+            bar_index += 1
+        bar = bars[bar_index]
+        phase = start - nearest(start, eighth)
+        # A sequence of intact eighths/quarters can be played consistently late
+        # or early. Require three notes with the same displacement.
+        shifted = 0 < abs(phase) <= quarter // 10
+        thirds = start % quarter == 0 and bar["beat_ticks"] == quarter
+        if not shifted and not thirds:
+            i += 1
+            continue
+        cursor = start
+        j = i
+        confirmed_third = False
+        while j < len(notes):
+            n = notes[j]
+            end = n["end_tick"]
+            if (n["onset_tick"] != cursor or n["region_offset"] != first["region_offset"]
+                    or n["tuplet"] or n.get("legato_release")
+                    or (j + 1 < len(notes) and notes[j+1]["onset_tick"] == cursor)):
+                break
+            if shifted:
+                if end - cursor not in (eighth, quarter):
+                    break
+            else:
+                rounded = nearest(end, third)
+                if (end > min(start + 2 * quarter, bar["end_tick"])
+                        or abs(end - rounded) > quarter // 24 or rounded <= nearest(cursor, third)):
+                    break
+                confirmed_third |= end % third == 0 and end % quarter != 0
+            cursor = end
+            j += 1
+            if thirds and cursor % quarter == 0:
+                break
+        if (shifted and j-i >= 3) or (thirds and confirmed_third and cursor % quarter == 0):
+            for index in range(i, j):
+                n = notes[index]
+                a, b = n["onset_tick"], n["end_tick"]
+                lo, hi = (a-phase, b-phase) if shifted else (nearest(a, third), nearest(b, third))
+                written = dict(n, onset_tick=lo, end_tick=hi, written_attack=a-lo, legato_release=b-hi)
+                if thirds:
+                    written.update(grid_ticks=third, tuplet=dict(group_start_tick=start, group_end_tick=cursor,
+                                                                 slot=(lo-start)//third))
+                notes[index] = written
+            i = j
+        else:
+            i += 1
+    return notes
+
+
 def voices(events):
     buckets = defaultdict(list)
     for e in events:
@@ -127,14 +207,20 @@ def arrange(rhythm, overrides=None, selected_measures=None):
                 diagnostics.append(dict(reason="unknown_key_spelling", event=event))
                 keys.append(dict(tick=event["tick"], tonic="C", mode="major"))
     for track, events in tracks.items():
-        layout, staffs = staff_groups(events, overrides.get(track))
+        layout, staffs = staff_groups(written_phrases(events, rhythm["ticks_per_quarter_candidate"], bars), overrides.get(track))
         parts[track] = dict(layout=layout, staves=[], name=names.get(track) or track)
         for staff, clef in zip(staffs, LAYOUTS[layout]):
             written = []
             for lane in voices(staff):
                 members = {}
+                releases = {}
+                attacks = {}
                 for chord in lane:
                     head = chord[0]
+                    if head.get("written_attack"):
+                        attacks[tuple(occurrence(head).values())] = head["onset_tick"], head["written_attack"]
+                    if head.get("legato_release"):
+                        releases[tuple(occurrence(head).values())] = head["end_tick"], head["legato_release"]
                     key = next((k for k in reversed(keys) if k["tick"] <= head["onset_tick"]), None)
                     members[tuple(occurrence(head).values())] = [
                         dict(pitch=e["pitch"], occurrence=occurrence(e), written=written_pitch(e["pitch"], key))
@@ -144,7 +230,12 @@ def arrange(rhythm, overrides=None, selected_measures=None):
                 for bar in result:
                     for symbol in bar["symbols"]:
                         if "occurrence" in symbol:
-                            symbol["notes"] = members[tuple(symbol.pop("occurrence").values())]
+                            identity = tuple(symbol.pop("occurrence").values())
+                            symbol["notes"] = members[identity]
+                            if identity in attacks and symbol["start_tick"] == attacks[identity][0]:
+                                symbol["attack"] = attacks[identity][1]
+                            if identity in releases and symbol["end_tick"] == releases[identity][0]:
+                                symbol["release"] = releases[identity][1]
                             symbol.pop("pitch", None)
                 written.append(result)
             for aligned in zip(*written):

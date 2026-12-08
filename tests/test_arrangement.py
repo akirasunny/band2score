@@ -87,12 +87,12 @@ class ArrangementTests(unittest.TestCase):
                             for n in s.get("notes",[]):
                                 w = n["written"]
                                 self.assertEqual(n["pitch"],12*(w["octave"]+1)+NATURALS[w["step"]]+w["alter"])
-                                spans[tuple(n["occurrence"].values())].append((s["start_tick"],cursor,n["pitch"]))
+                                spans[tuple(n["occurrence"].values())].append((s["start_tick"],cursor,n["pitch"],s.get("release", 0)))
                         self.assertEqual(cursor,bar["end_tick"])
         self.assertEqual(len(spans),len(rhythm["events"]))
         for e in rhythm["events"]:
             pieces = spans[tuple(e[k] for k in ("region_offset","sequence_offset","note_offset","iteration"))]
-            self.assertEqual((pieces[0][0],pieces[-1][1]),(e["onset_tick"],e["end_tick"]))
+            self.assertEqual((pieces[0][0],pieces[-1][1] + pieces[-1][3]),(e["onset_tick"],e["end_tick"]))
             self.assertTrue(all(p[2]==e["pitch"] for p in pieces))
             self.assertTrue(all(a[1]==b[0] for a,b in zip(pieces,pieces[1:])))
         arp = result["parts"]["Piano2"]["staves"][0]["voices"][0]["measures"][74]
