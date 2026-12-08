@@ -97,7 +97,7 @@ class RhythmBaseline(unittest.TestCase):
                     self.assertEqual(note.findtext("time-modification/actual-notes"), "3")
                 pos += duration
             actual = [e for e in result["events"] if start <= e["onset_tick"] < start+3840
-                      and e["track_name_candidate"] == "Arpeggios"]
+                      and e["track_name_candidate"] == "Piano2"]
             self.assertEqual([(e["onset_tick"], e["end_tick"], e["pitch"]) for e in actual], expected)
             for i, e in enumerate(actual):
                 self.assertEqual(e["tuplet"], dict(actual=3, normal=2, group_start_tick=start+i//3*480, slot=i%3))

@@ -8,20 +8,34 @@ from .notation import spell, vocabulary
 def resolve_bar(bar, quarter, track, issues):
     symbols = bar["symbols"]
     step = quarter // 16
+    adjustable = [s["kind"] == "unresolved" for s in symbols]
+    # A straight note can have an exact duration but both edges off grid.
+    # Let it shift with the unresolved intervals on either side.
+    for i in range(1, len(symbols) - 1):
+        s = symbols[i]
+        if (s["kind"] == "note" and not s.get("tuplet")
+                and symbols[i-1]["kind"] == symbols[i+1]["kind"] == "unresolved"
+                and (s["start_tick"] - bar["start_tick"]) % step
+                and (s["end_tick"] - s["start_tick"]) % step == 0):
+            adjustable[i] = True
+    def snap(tick):
+        return bar["start_tick"] + ((tick-bar["start_tick"] + step//2)//step)*step
+
     written = []
     for i, symbol in enumerate(symbols):
-        if symbol["kind"] != "unresolved":
+        if not adjustable[i]:
             written.append(symbol)
             continue
-        if symbol["reason"] not in ("unspellable_interval", "unspellable_occurrence"):
+        if symbol["kind"] == "unresolved" and symbol["reason"] not in ("unspellable_interval", "unspellable_occurrence"):
             raise ValueError(f"Unresolved material in {track} measure {bar['number']}")
         start, end = symbol["start_tick"], symbol["end_tick"]
-        # Move only shared edges of two unresolved spans. Keep supported neighbors fixed.
-        def snap(tick):
-            return bar["start_tick"] + ((tick-bar["start_tick"] + step//2)//step)*step
-        a = snap(start) if i and symbols[i-1]["kind"] == "unresolved" else start
-        b = snap(end) if i+1 < len(symbols) and symbols[i+1]["kind"] == "unresolved" else end
+        a = written[-1]["end_tick"] if written else start
+        b = snap(end) if i+1 < len(symbols) and adjustable[i+1] else end
         notes = symbol.get("notes", [])
+        if notes and b == a and i+1 < len(symbols) and adjustable[i+1]:
+            rest = symbols[i+1]
+            if not rest.get("notes") and a + step < rest["end_tick"]:
+                b = a + step
         pieces = spell(a,b,bar,vocabulary(quarter,False),not notes) if b > a else None
         if not pieces:
             raise ValueError(f"No lossless attack-preserving spelling in {track} at tick {start}")

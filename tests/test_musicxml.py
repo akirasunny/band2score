@@ -90,9 +90,6 @@ class MusicXMLTests(unittest.TestCase):
     def test_convert_package_zip_and_full_round_trip(self):
         with TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             dest = Path(tmp)/"score.musicxml"
-            with self.assertRaises(SystemExit):
-                main(["convert",str(PROJECT),"-o",str(dest)])
-            self.assertFalse(dest.exists())
             main(["convert",str(PROJECT),"--pitched-only","-o",str(dest)])
             data = dest.read_bytes()
             with self.assertRaises(SystemExit):
@@ -120,10 +117,42 @@ class MusicXMLTests(unittest.TestCase):
         self.assertEqual([(tick,value) for _,tick,kind,value in marks if kind=="tempo"],
                          [(e["tick"],e["bpm"]) for e in rhythm["metadata"] if e["kind"]=="tempo"])
         root = ET.fromstring(data)
-        pid = next(p.get("id") for p in root.findall("part-list/score-part") if p.findtext("part-name")=="Arpeggios")
+        pid = next(p.get("id") for p in root.findall("part-list/score-part") if p.findtext("part-name")=="Piano2")
         for i in [*range(67,76),85]:
             bar = root.find(f"part[@id='{pid}']/measure[@number='{i}']")
             count = 3 if i==75 else 24
             self.assertEqual(len(bar.findall("note/time-modification")),count)
             for endpoint in ("start","stop"):
                 self.assertEqual(len(bar.findall(f"note/notations/tuplet[@type='{endpoint}']")),count//3)
+
+
+class OffGridExportTests(unittest.TestCase):
+    def test_straight_note_between_unresolved_edges_preserves_playback(self):
+        from band2score.normalization.export import resolve_bar
+
+        notes = [dict(occurrence={"note_offset": 1})]
+        bar = dict(number=1, start_tick=0, end_tick=3840, beat_ticks=960, beats=4, symbols=[
+            dict(kind="unresolved", reason="unspellable_interval", start_tick=0, end_tick=1040),
+            dict(kind="note", type="eighth", notes=notes, start_tick=1040, end_tick=1520),
+            dict(kind="unresolved", reason="unspellable_interval", start_tick=1520, end_tick=3840),
+        ])
+        resolve_bar(bar, 960, "Melody", [])
+        pieces = [s for s in bar["symbols"] if s["kind"] == "note"]
+        self.assertEqual(pieces[0]["start_tick"] + pieces[0]["attack"], 1040)
+        self.assertEqual(pieces[-1]["end_tick"] + pieces[-1]["release"], 1520)
+        self.assertTrue(all(a["end_tick"] == b["start_tick"] for a,b in zip(bar["symbols"], bar["symbols"][1:])))
+
+    def test_short_note_uses_following_rest_and_retains_release(self):
+        from band2score.normalization.export import resolve_bar
+
+        span = dict(kind="unresolved", reason="unspellable_interval")
+        bar = dict(number=1, start_tick=0, end_tick=3840, beat_ticks=960, beats=4, symbols=[
+            dict(span, start_tick=0, end_tick=26, notes=[dict(occurrence={"note_offset": 1})]),
+            dict(span, start_tick=26, end_tick=3840),
+        ])
+        resolve_bar(bar, 960, "Guzheng", [])
+        note, rest = bar["symbols"][:2]
+        self.assertEqual((note["type"], note["start_tick"], note["end_tick"]), ("64th", 0, 60))
+        self.assertEqual(note["end_tick"] + note["release"], 26)
+        self.assertEqual(rest["start_tick"], 60)
+        self.assertEqual(bar["symbols"][-1]["end_tick"], 3840)

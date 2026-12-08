@@ -126,7 +126,7 @@ def serialize(score, used_ids=()):
         while pid in used_ids or any(f"{pid}-I{pitch}" in used_ids for pitch in kit):
             pid += "D"
         definition = element(listing, "score-part", id=pid)
-        element(definition, "part-name", name)
+        element(definition, "part-name", part.get("name", name))
         for pitch, info in sorted(kit.items()):
             item = element(definition, "score-instrument", id=f"{pid}-I{pitch}")
             element(item, "instrument-name", info["name"])

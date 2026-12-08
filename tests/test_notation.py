@@ -132,13 +132,13 @@ class BaselineTests(unittest.TestCase):
         for key, value in supported.items():
             self.assertEqual(value, expected[key])
         for number in [*range(67,76),85]:
-            tokens = score["tracks"]["Arpeggios"][number-1]["symbols"]
+            tokens = score["tracks"]["Piano2"][number-1]["symbols"]
             notes = [s for s in tokens if s["kind"]=="note"]
             self.assertEqual(len(notes), 3 if number==75 else 24)
             for i,s in enumerate(notes):
                 self.assertEqual((s["type"],s["tuplet"]["start"],s["tuplet"]["stop"]), ("16th",i%3==0,i%3==2))
                 self.assertEqual(s["beams"], [["begin"]*2,["continue"]*2,["end"]*2][i%3])
-        self.assertEqual(filtered["tracks"]["Arpeggios"], [score["tracks"]["Arpeggios"][74]])
+        self.assertEqual(filtered["tracks"]["Piano2"], [score["tracks"]["Piano2"][74]])
         ref = ET.parse(REFERENCE)
         for name, number, old, new in [("Flute",19,6,1),("Melody",18,3,1)]:
             part = next(p for s,p in zip(ref.findall("part-list/score-part"),ref.findall("part")) if s.findtext("part-name")==name)

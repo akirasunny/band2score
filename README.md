@@ -6,10 +6,9 @@ band2score is an open-source local Python CLI that converts GarageBand projects 
 
 ```sh
 band2score convert "input/<.band-file-name>.band"
-band2score convert "input/<.band-file-name>.band" --include-drums
 ```
 
-Replace `<.band-file-name>` with the project name without its extension. Use the first command for MIDI instrument tracks. When a project contains Drummer tracks, choose `--include-drums` for the full score or `--pitched-only` to exclude percussion. By default, the converter creates `output/` and writes `output/<.band-file-name>.musicxml`. Choose a fresh filename with `--output` for subsequent exports.
+Replace `<.band-file-name>` with the project name without its extension. Conversion includes MIDI instrument tracks and cached Drummer performances by default. Projects without Drummer tracks export normally. Use `--pitched-only` to exclude Drummer tracks. The explicit `--include-drums` flag has the same effect as the default. By default, the converter creates `output/` and writes `output/<.band-file-name>.musicxml`. Choose a fresh filename with `--output` for subsequent exports.
 
 ## Installation
 
@@ -32,6 +31,16 @@ band2score convert "input/<.band-file-name>.band" --pitched-only --output "outpu
 ```
 
 Conversion accepts the same quantization, crop, metadata and staff options as the arranged view. The exporter reports written timing adjustments with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times.
+
+### Choose a staff layout
+
+band2score infers each pitched track’s staff layout from its notes. GarageBand’s saved Score Editor layout is not currently imported. Automatic layout selects a grand staff when the track spans both sides of middle C and a simultaneous chord spans more than an octave. Otherwise the median pitch determines bass or treble clef. A piano line that moves between low and high registers can therefore receive a single clef.
+
+To choose the layout yourself, put the track name from the arranged view in a JSON file, for example `{"<track-name>":"grand"}`. The supported values are `treble`, `bass`, and `grand`.
+
+```sh
+band2score convert "input/<.band-file-name>.band" --staff-overrides "<staff-file-name>.json"
+```
 
 ## Append Drummer parts
 

@@ -95,5 +95,5 @@ class ArrangementTests(unittest.TestCase):
             self.assertEqual((pieces[0][0],pieces[-1][1]),(e["onset_tick"],e["end_tick"]))
             self.assertTrue(all(p[2]==e["pitch"] for p in pieces))
             self.assertTrue(all(a[1]==b[0] for a,b in zip(pieces,pieces[1:])))
-        arp = result["parts"]["Arpeggios"]["staves"][0]["voices"][0]["measures"][74]
+        arp = result["parts"]["Piano2"]["staves"][0]["voices"][0]["measures"][74]
         self.assertEqual(sum("tuplet" in s for s in arp["symbols"]),3)
