@@ -2,11 +2,13 @@
 
 import re
 
+from .automation import inspect_cells
 from .project import MAGIC
 
 REGION = b"qeSM\x05\x00\x17\x00\x00\x00"
 SEQUENCE = b"qSvE\x01\x00"
 ATTACK = b"\x90\x00\x00\x00"
+SOURCE_ORIGIN_TICKS = 38400
 
 
 class RecordError(ValueError):
@@ -65,11 +67,19 @@ def region_record(data, offset, limit, warnings):
     if (region_id != uint(data, sequence + 10, 4, limit)
             or sequence_id != uint(data, sequence + 14, 4, limit)):
         raise RecordError(sequence + 10, f"Sequence references disagree for {name!r}")
-    begin, end = payload_bounds(data, sequence, limit)
+    if name == "*Automation":
+        declared = uint(data, sequence + 28, 4, limit)
+        begin = sequence + 36
+        if begin > limit:
+            raise RecordError(sequence, "Truncated automation sequence header")
+        end = min(begin + declared, limit)
+    else:
+        begin, end = payload_bounds(data, sequence, limit)
     record = dict(name=name, offset=offset, region_id=region_id, sequence_id=sequence_id,
                   sequence_offset=sequence, payload_offset=begin, payload_length=end - begin)
     if name == "*Automation":
-        record.update(kind="automation", payload_hex=data[begin:end].hex())
+        record.update(kind="automation", payload_hex=data[begin:end].hex(),
+                      automation=inspect_cells(data, begin, end, SOURCE_ORIGIN_TICKS, declared))
     elif "drummer" in name.lower():
         record.update(kind="drummer_candidate", cached_hits=note_records(data, begin, end, warnings))
     elif data[begin:min(begin + 4, end)] == ATTACK:
@@ -84,6 +94,8 @@ def region_record(data, offset, limit, warnings):
                 key: uint(data, sequence - delta, 4, sequence)
                 for key, delta in (("start_ticks", 91), ("length_ticks", 255), ("source_offset_ticks", 311))
             }
+    if record["kind"] in ("automation", "drummer_candidate") and sequence - 111 >= fields:
+        record["owner_id_candidate"] = uint(data, sequence - 111, 4, sequence)
     return record
 
 
@@ -121,6 +133,7 @@ def attach_track_names(data, records):
     # The instrument environment object and the region header reference the same
     # track ID. Region labels are independently editable in GarageBand.
     names = {}
+    environment_offsets = {}
     marker = b"ivnE" + bytes.fromhex("0c0014000000")
     for match in re.finditer(marker, data):
         at = match.start()
@@ -133,7 +146,9 @@ def attach_track_names(data, records):
             name = data[at + 196:at + 196 + length].decode()
         except UnicodeDecodeError:
             continue
-        names[uint(data, at + 10, 4, len(data))] = name
+        track_id = uint(data, at + 10, 4, len(data))
+        names[track_id] = name
+        environment_offsets.setdefault(track_id, []).append(at)
 
     pitched = [r for r in records if r["kind"] == "pitched"]
     owners = {}
@@ -161,6 +176,27 @@ def attach_track_names(data, records):
         else:
             r["track_key"] = name
 
+    automation = [r for r in records if r["kind"] == "automation"]
+    if not automation:
+        return
+    # Region labels can be shared by distinct drum owners. Link by full header ID.
+    region_offsets = {}
+    for r in records:
+        owner = r.get("track_id", r.get("owner_id_candidate"))
+        if r["kind"] in ("pitched", "drummer_candidate") and owner is not None:
+            region_offsets.setdefault(owner, []).append(r["offset"])
+    for r in automation:
+        owner = r.get("owner_id_candidate")
+        matches = environment_offsets.get(owner, [])
+        lane = r["automation"]
+        lane["environment_offsets"] = matches
+        lane["instrument_region_offsets"] = region_offsets.get(owner, [])
+        if len(matches) == 1:
+            r.update(track_id=owner, track_name=names[owner])
+        else:
+            reason = "ambiguous_owner" if matches else "unresolved_owner"
+            lane["diagnostics"].append(dict(offset=r["offset"], reason=reason))
+
 
 def decode(data):
     if not data.startswith(MAGIC):
@@ -187,6 +223,6 @@ def decode(data):
         **counts, "region_markers": len(offsets),
         "cached_percussion_hits": sum(len(r.get("cached_hits", [])) for r in records),
         "pitched_notes": sum(len(record.get("notes", [])) for record in records),
-    }, metadata_candidates={"ticks_per_quarter": 960, "source_origin_ticks": 38400,
+    }, metadata_candidates={"ticks_per_quarter": 960, "source_origin_ticks": SOURCE_ORIGIN_TICKS,
                             "tempo_sequence_offsets": [m.start() for m in re.finditer(SEQUENCE + b"\x03", data)]},
                 warnings=warnings)

@@ -60,6 +60,21 @@ band2score inspect "input/<.band-file-name>.band" --output "output/inspection.js
 
 Inspection writes JSON to stdout by default. The report includes source signatures, records, raw automation and diagnostics.
 
+### Inspect volume automation
+
+In the default inspection JSON, select `records[]` with `kind == "automation"`. Each block retains its region and sequence IDs, payload offset, length and hex. Its `automation.cells` array follows file order. Recognized volume points expose the source offset, raw integer time and value, candidate project tick, normalized value, variant, parameter and flags. The enclosing report identifies the exact ProjectData by SHA-256. A unique instrument environment match supplies `track_id` and `track_name`; `instrument_region_offsets` links the block to pitched or Drummer records by full owner ID. The same track can own multiple blocks. Check `automation.diagnostics` for malformed framing, unsupported cells or unresolved ownership before using a block.
+
+The supported layout uses 16-byte cells starting at sequence +36. In the local M01 snapshot, cell fields appear four bytes later within a window starting at sequence +32, and the snapshot’s `sequence_id` matches the inspector’s `region_id`. To reconcile files from different saves, match those IDs and payload bytes before comparing absolute offsets.
+
+| Bytes in a +36 cell | Observed interpretation |
+|---|---|
+| 0–1 | Volume points begin with B0 and variant 00 or 20 (hex). Both variants occur along the same visible volume curve. |
+| 2–7 | Unsigned little-endian time divided by 65,536, minus the candidate project origin (38,400 ticks on the supported clock). |
+| 8–11 | Unsigned little-endian value divided by 2²⁴. Other local projects contain fractional values above 127, up to 128 − 2⁻²⁴. Inspection retains that precision. |
+| 12–15 | The observed volume family has bytes 07 00 00 and final flags 00, 01, 40 or 41 (hex). Exact flag meanings remain open. |
+
+GarageBand’s saved `WindowImage.jpg` in M01 無可奈何 labels the Flute and Strings curves “Volume.” Using 960 ticks per quarter in 4/4, Flute reaches the floor just before bar 17 (decoded bar 16.75), and Strings dips and recovers around bar 42. The Flute opening point at file offset 731051 belongs to owner 124, region 32, sequence 158. It decodes to tick zero and value 34.217. These visual anchors corroborate ownership, timing and relative level. Absolute fader calibration and interpolation remain open. The observed parameter value also agrees with the MIDI controller assignment for channel volume. [MIDI Association controller table](https://midi.org/midi-1-0-control-change-messages)
+
 ## Inspect a musical timeline
 
 ```sh
