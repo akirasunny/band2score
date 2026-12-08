@@ -74,6 +74,33 @@ def read_score(test, data):
 
 
 class MusicXMLTests(unittest.TestCase):
+    def test_legato_eighths_keep_playback_overlap_in_one_voice(self):
+        rhythm = model([(0,520), (480,1000), (960,1920)],3840)
+        score = arrange(rhythm)
+        prepare_export(score)
+        data = serialize(score)
+        notes = ET.fromstring(data).findall("part/measure/note[pitch]")
+        self.assertEqual([n.findtext("type") for n in notes], ["eighth", "eighth", "quarter"])
+        self.assertEqual({n.findtext("voice") for n in notes}, {"1"})
+        self.assertEqual([n.get("release") for n in notes], ["40", "40", None])
+        self.assertEqual(read_score(self,data)[0], Counter(
+            ("Line",e["onset_tick"],e["end_tick"],e["pitch"]) for e in rhythm["events"]))
+
+    def test_shifted_eighths_and_mixed_triplets_keep_sounding_times(self):
+        spans = [(560,1040), (1040,1520), (1520,2000), (2000,2960), (2960,3920),
+                 (4800,5440), (5440,6360), (6360,6720)]
+        rhythm = model(spans, 7680)
+        score = arrange(rhythm)
+        prepare_export(score)
+        data = serialize(score)
+        root = ET.fromstring(data)
+        notes = root.findall("part/measure/note[pitch]")
+        self.assertEqual([n.findtext("type") for n in notes],
+                         ["eighth"] * 3 + ["quarter"] * 4 + ["eighth"])
+        self.assertEqual([n.findtext("time-modification/actual-notes") for n in notes[-3:]], ["3"] * 3)
+        self.assertEqual(len(root.findall(".//tie")), 0)
+        self.assertEqual(read_score(self, data)[0], Counter(("Line", a, b, 60) for a,b in spans))
+
     def test_metadata_cursor_and_hidden_tempo(self):
         timeline = model([(0,3840)],3840)
         timeline["metadata"].extend([dict(kind="tempo",bpm=90-i,tick=i*480) for i in range(3)])

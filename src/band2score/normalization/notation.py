@@ -153,7 +153,7 @@ def spell_track(track, events, bars, quarter, diagnostics):
     for e in events:
         if e["tuplet"]:
             start = e["tuplet"]["group_start_tick"]
-            groups[start] = start + 3 * e["grid_ticks"]
+            groups[start] = e["tuplet"].get("group_end_tick", start + 3 * e["grid_ticks"])
     boundaries = sorted(set(groups) | set(groups.values()))
     starts = sorted(groups)
     values = {False: vocabulary(quarter, False), True: vocabulary(quarter, True)}
@@ -181,7 +181,10 @@ def spell_track(track, events, bars, quarter, diagnostics):
             for stop in cuts:
                 index = bisect_right(starts, a) - 1
                 group = starts[index] if index >= 0 and a < groups[starts[index]] else None
-                pieces = spell(a, stop, bar, values[group is not None], not members)
+                spelling_bar = bar
+                if group is not None and groups[group] - group > bar["beat_ticks"]:
+                    spelling_bar = dict(bar, start_tick=group, beat_ticks=groups[group]-group)
+                pieces = spell(a, stop, spelling_bar, values[group is not None], not members)
                 e = members[0] if members else None
                 reason = None
                 if e and group is not None and (not e["tuplet"] or e["tuplet"]["group_start_tick"] != group):
