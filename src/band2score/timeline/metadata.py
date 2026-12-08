@@ -113,14 +113,17 @@ def apply_metadata(timeline, report, overrides, start_measure, auto_crop):
     if start_measure is None and not auto_crop:
         return timeline
     if auto_crop:
-        blockers = [r["offset"] for r in report["records"] if r["kind"] == "drummer_candidate"]
+        percussion = timeline.get("percussion", {})
+        resolved = {r["region_offset"] for r in percussion.get("regions", [])}
+        blockers = [r["offset"] for r in report["records"] if r["kind"] == "drummer_candidate" and r["offset"] not in resolved]
+        blockers.extend(d["region_offset"] for d in percussion.get("diagnostics", []) if "unplaced_offsets" in d)
         blockers.extend(d["region_offset"] for d in timeline["diagnostics"] if "unplaced_note_offsets" in d)
         # Unclassified records cannot establish silence.
         blockers.extend(r["offset"] for r in report["records"] if r["kind"] == "unsupported")
         if blockers or report["warnings"]:
             raise ValueError(f"Cannot infer empty measures with unresolved playback (region offsets {blockers}, "
                              f"inspection warnings {report['warnings']}); use --start-measure")
-        first = min((e["onset_tick"] for e in timeline["events"]), default=0)
+        first = min((e["onset_tick"] for e in (*timeline["events"], *percussion.get("events", []))), default=0)
         number, cut = measure_boundary(metadata, timeline["ticks_per_quarter_candidate"], first_tick=first)
     else:
         number, cut = measure_boundary(metadata, timeline["ticks_per_quarter_candidate"], measure=start_measure)
@@ -137,6 +140,15 @@ def apply_metadata(timeline, report, overrides, start_measure, auto_crop):
         if event["end_tick"] > cut:
             surviving.append(dict(event, onset_tick=max(0, event["onset_tick"] - cut), end_tick=event["end_tick"] - cut))
     timeline["events"] = surviving
+    if "percussion" in timeline:
+        percussion = timeline["percussion"]
+        kept = []
+        for hit in percussion["events"]:
+            if hit["onset_tick"] >= cut:
+                kept.append(dict(hit, onset_tick=hit["onset_tick"]-cut))
+            else:
+                percussion["diagnostics"].append(dict(hit, reason="cropped_out"))
+        percussion["events"] = kept
     for region in timeline["regions"]:
         region["start_ticks"] -= cut
     active = {}

@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass
 from operator import itemgetter
 
+from .percussion import percussion_timeline
 from .metadata import apply_metadata
 
 
@@ -83,6 +84,8 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
                                   record["sequence_offset"], record["sequence_id"], **timing))
             continue
         diagnostics.append(dict(region_offset=record["offset"], sequence_offset=record["sequence_offset"],
+                                track_name_candidate=record.get("name"), region_id=record.get("region_id"),
+                                timing_candidates=timing,
                                 reason=reason, playback_flag_candidate=flag,
                                 unplaced_note_offsets=[note["offset"] for note in record["notes"]]))
 
@@ -97,4 +100,5 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
                 source_origin_ticks_candidate=clock["source_origin_ticks"],
                 regions=[asdict(region) for region in regions], events=events,
                 diagnostics=diagnostics, inspection_warnings=report["warnings"])
+    timeline["percussion"] = percussion_timeline(report["records"], clock)
     return apply_metadata(timeline, report, [] if overrides is None else overrides, start_measure, auto_crop)

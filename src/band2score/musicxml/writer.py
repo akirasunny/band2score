@@ -33,6 +33,10 @@ def attributes(measure, events, staves, divisions):
             element(attr, "staves", len(staves))
         for number, staff in enumerate(staves, 1):
             clef = element(attr, "clef", number=str(number))
+            if staff["clef"] == "percussion":
+                element(clef, "sign", "percussion")
+                element(clef, "line", 2)
+                continue
             bass = staff["clef"] == "bass"
             element(clef, "sign", "F" if bass else "G")
             element(clef, "line", 4 if bass else 2)
@@ -49,7 +53,7 @@ def tempo(measure, event):
         element(measure, "sound", tempo=str(event["bpm"]))
 
 
-def symbol_xml(measure, s, voice, staff):
+def symbol_xml(measure, s, voice, staff, pid):
     for i, member in enumerate(s.get("notes", [None])):
         attrs = {} if s.get("visible", True) else {"print-object": "no"}
         for key in ("attack", "release"):
@@ -58,7 +62,11 @@ def symbol_xml(measure, s, voice, staff):
         note = element(measure, "note", **attrs)
         if i:
             element(note, "chord")
-        if member:
+        if member and "midi_note" in member:
+            pitch = element(note, "unpitched")
+            element(pitch, "display-step", member["step"])
+            element(pitch, "display-octave", member["octave"])
+        elif member:
             pitch = element(note, "pitch")
             written = member["written"]
             element(pitch, "step", written["step"])
@@ -71,6 +79,8 @@ def symbol_xml(measure, s, voice, staff):
         ties = [kind for kind in ("stop","start") if s.get("tie_"+kind)]
         for kind in ties:
             element(note, "tie", type=kind)
+        if member and "midi_note" in member:
+            element(note, "instrument", id=f"{pid}-I{member['midi_note']}")
         element(note, "voice", voice)
         if "type" in s:
             element(note, "type", s["type"])
@@ -81,6 +91,10 @@ def symbol_xml(measure, s, voice, staff):
             modification = element(note, "time-modification")
             element(modification, "actual-notes", tuplet["actual"])
             element(modification, "normal-notes", tuplet["normal"])
+        if s.get("stem"):
+            element(note, "stem", s["stem"])
+        if member and member.get("notehead", "normal") != "normal":
+            element(note, "notehead", member["notehead"])
         element(note, "staff", staff)
         for level, beam in enumerate(s.get("beams", []) if not i else [], 1):
             element(note, "beam", beam, number=str(level))
@@ -97,18 +111,35 @@ def hidden_rest(symbol):
     return symbol["kind"] == "rest" and not symbol.get("visible", True)
 
 
-def serialize(score):
+def serialize(score, used_ids=()):
     root = ET.Element("score-partwise", version="4.0")
+    if score.get("provenance"):
+        misc = element(element(root,"identification"),"miscellaneous")
+        for key,value in score["provenance"].items():
+            element(misc,"miscellaneous-field",value,name=key)
     listing = element(root, "part-list")
     if not score["parts"]:
         raise ValueError("No pitched parts to export")
     for number, (name, part) in enumerate(score["parts"].items(), 1):
         pid = f"P{number}"
-        element(element(listing, "score-part", id=pid), "part-name", name)
+        kit = part.get("instruments", {})
+        while pid in used_ids or any(f"{pid}-I{pitch}" in used_ids for pitch in kit):
+            pid += "D"
+        definition = element(listing, "score-part", id=pid)
+        element(definition, "part-name", name)
+        for pitch, info in sorted(kit.items()):
+            item = element(definition, "score-instrument", id=f"{pid}-I{pitch}")
+            element(item, "instrument-name", info["name"])
+        for pitch in sorted(kit):
+            item = element(definition, "midi-instrument", id=f"{pid}-I{pitch}")
+            element(item, "midi-channel", 10)
+            element(item, "midi-unpitched", pitch+1)
         xml = element(root, "part", id=pid)
         staves = part["staves"]
         lanes = [(n,v["measures"]) for n,staff in enumerate(staves,1) for v in staff["voices"]]
         events = [e for e in score["metadata"] if e["kind"] in ("meter","key")]
+        if "instruments" in part:
+            events = [e for e in events if e["kind"] == "meter"]
         if number == 1:
             events += score["tempo_directions"]
         events.sort(key=lambda e:e["tick"])
@@ -151,7 +182,7 @@ def serialize(score):
                         element(forward, "voice", voice)
                         element(forward, "staff", staff)
                     else:
-                        symbol_xml(measure, symbol, voice, staff)
+                        symbol_xml(measure, symbol, voice, staff, pid)
                     cursor = symbol["end_tick"]
                 if cursor != hi:
                     raise ValueError(f"Incomplete measure {idx+1} in {name}")

@@ -71,9 +71,12 @@ def region_record(data, offset, limit, warnings):
     if name == "*Automation":
         record.update(kind="automation", payload_hex=data[begin:end].hex())
     elif "drummer" in name.lower():
-        record.update(kind="drummer_candidate")
+        record.update(kind="drummer_candidate", cached_hits=note_records(data, begin, end, warnings))
     elif data[begin:min(begin + 4, end)] == ATTACK:
         record.update(kind="pitched", notes=note_records(data, begin, end, warnings))
+    else:
+        record.update(kind="unsupported")
+    if record["kind"] in ("pitched", "drummer_candidate"):
         record["metadata_hex"] = data[fields:sequence].hex()
         if sequence - 311 >= fields:
             record["playback_flag_candidate"] = data[sequence - 188]
@@ -81,8 +84,6 @@ def region_record(data, offset, limit, warnings):
                 key: uint(data, sequence - delta, 4, sequence)
                 for key, delta in (("start_ticks", 91), ("length_ticks", 255), ("source_offset_ticks", 311))
             }
-    else:
-        record.update(kind="unsupported")
     return record
 
 
@@ -107,6 +108,7 @@ def decode(data):
             tracks.setdefault(record["name"], []).append(record["offset"])
     return dict(records=records, track_name_candidates=tracks, counts={
         **counts, "region_markers": len(offsets),
+        "cached_percussion_hits": sum(len(r.get("cached_hits", [])) for r in records),
         "pitched_notes": sum(len(record.get("notes", [])) for record in records),
     }, metadata_candidates={"ticks_per_quarter": 960, "source_origin_ticks": 38400,
                             "tempo_sequence_offsets": [m.start() for m in re.finditer(SEQUENCE + b"\x03", data)]},

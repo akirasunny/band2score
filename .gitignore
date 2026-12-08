@@ -20,6 +20,9 @@ phase_0_scripts/
 input/
 output/
 
+# Logs
+logs/
+
 # Phase-level prds
 prd/phases
 

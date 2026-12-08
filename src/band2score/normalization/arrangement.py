@@ -88,7 +88,11 @@ def voices(events):
         for chord in layers:
             center = median(e["pitch"] for e in chord)
             free = [lane for lane in lanes if lane[-1][0]["end_tick"] <= start]
-            if free:
+            if lanes and len(free) == len(lanes):
+                # A new monophonic passage belongs in the primary voice. An
+                # empty primary voice makes MuseScore synthesize hidden rests.
+                lane = lanes[0]
+            elif free:
                 lane = min(free, key=lambda v: (abs(center-median(e["pitch"] for e in v[-1])), -v[-1][0]["end_tick"]))
             else:
                 lane = []
