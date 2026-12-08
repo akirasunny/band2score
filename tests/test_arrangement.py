@@ -38,6 +38,16 @@ class ArrangementTests(unittest.TestCase):
         self.assertEqual([d["visible"] for d in result["tempo_directions"]],[True,False,True])
         self.assertEqual([d["tick"] for d in result["tempo_directions"]],[0,480,960])
 
+    def test_monophonic_passage_returns_to_primary_voice_after_overlap(self):
+        rhythm = model([(0, 480), (0, 960), (3840, 4320), (4320, 7680)], 7680)
+        for event, pitch in zip(rhythm["events"], (72, 48, 48, 50)):
+            event["pitch"] = pitch
+        staff = arrange(rhythm, {"Line": "treble"})["parts"]["Line"]["staves"][0]
+        primary, auxiliary = staff["voices"]
+        self.assertEqual([s["kind"] for s in primary["measures"][1]["symbols"]].count("rest"), 0)
+        self.assertTrue(all(s["kind"] == "rest" and not s["visible"]
+                            for s in auxiliary["measures"][1]["symbols"]))
+
     def test_staff_overrides_and_phrase_crossing_middle_c(self):
         rhythm = model([(0,480),(480,960),(960,1440),(1440,1920)],3840)
         for e,p in zip(rhythm["events"], [64,62,60,59]):
@@ -85,5 +95,5 @@ class ArrangementTests(unittest.TestCase):
             self.assertEqual((pieces[0][0],pieces[-1][1]),(e["onset_tick"],e["end_tick"]))
             self.assertTrue(all(p[2]==e["pitch"] for p in pieces))
             self.assertTrue(all(a[1]==b[0] for a,b in zip(pieces,pieces[1:])))
-        arp = result["parts"]["Arpeggios"]["staves"][0]["voices"][0]["measures"][74]
+        arp = result["parts"]["Piano2"]["staves"][0]["voices"][0]["measures"][74]
         self.assertEqual(sum("tuplet" in s for s in arp["symbols"]),3)

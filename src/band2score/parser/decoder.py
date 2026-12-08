@@ -71,9 +71,12 @@ def region_record(data, offset, limit, warnings):
     if name == "*Automation":
         record.update(kind="automation", payload_hex=data[begin:end].hex())
     elif "drummer" in name.lower():
-        record.update(kind="drummer_candidate")
+        record.update(kind="drummer_candidate", cached_hits=note_records(data, begin, end, warnings))
     elif data[begin:min(begin + 4, end)] == ATTACK:
         record.update(kind="pitched", notes=note_records(data, begin, end, warnings))
+    else:
+        record.update(kind="unsupported")
+    if record["kind"] in ("pitched", "drummer_candidate"):
         record["metadata_hex"] = data[fields:sequence].hex()
         if sequence - 311 >= fields:
             record["playback_flag_candidate"] = data[sequence - 188]
@@ -81,9 +84,82 @@ def region_record(data, offset, limit, warnings):
                 key: uint(data, sequence - delta, 4, sequence)
                 for key, delta in (("start_ticks", 91), ("length_ticks", 255), ("source_offset_ticks", 311))
             }
-    else:
-        record.update(kind="unsupported")
     return record
+
+
+def attach_loop_spans(data, records):
+    loops = {r["region_id"]: r for r in records
+             if r["kind"] == "pitched" and r.get("playback_flag_candidate") in (22, 23)}
+    if not loops:
+        return
+    # The arrangement sequence (owner 4) stores region references in 16-byte cells.
+    spans = {}
+    for match in re.finditer(SEQUENCE + bytes.fromhex("1700000004000000"), data):
+        try:
+            begin, end = payload_bounds(data, match.start(), len(data))
+        except RecordError:
+            continue
+        for at in range(begin, end - 47, 16):
+            if (data[at:at + 4] != b" \0\0\0" or data[at + 13] not in (22, 23)
+                    or data[at + 23] != 0x89 or data[at + 39] != 0x88):
+                continue
+            region_id = uint(data, at + 32, 4, end)
+            record = loops.get(region_id)
+            if record is None or uint(data, at + 8, 4, end) not in (0, region_id):
+                continue
+            timing = record["timing_candidates"]
+            # This sequence's clock starts nine 4/4 bars before project tick zero.
+            if uint(data, at + 4, 4, end) != timing["start_ticks"] + 34560:
+                continue
+            spans.setdefault(region_id, []).append(uint(data, at + 28, 4, end))
+    for region_id, lengths in spans.items():
+        if len(lengths) == 1 and 0 < lengths[0] < 0x3fffffff:
+            loops[region_id]["loop_playback_length_ticks"] = lengths[0]
+
+
+def attach_track_names(data, records):
+    # The instrument environment object and the region header reference the same
+    # track ID. Region labels are independently editable in GarageBand.
+    names = {}
+    marker = b"ivnE" + bytes.fromhex("0c0014000000")
+    for match in re.finditer(marker, data):
+        at = match.start()
+        if at + 196 > len(data):
+            continue
+        length = uint(data, at + 194, 2, len(data))
+        if not length or at + 196 + length > len(data):
+            continue
+        try:
+            name = data[at + 196:at + 196 + length].decode()
+        except UnicodeDecodeError:
+            continue
+        names[uint(data, at + 10, 4, len(data))] = name
+
+    pitched = [r for r in records if r["kind"] == "pitched"]
+    owners = {}
+    for r in pitched:
+        if "timing_candidates" in r:
+            track_id = uint(data, r["sequence_offset"] - 111, 4, len(data))
+            if track_id in names:
+                r.update(track_id=track_id, track_name=names[track_id])
+        owners.setdefault(r.get("track_name", r["name"]), set()).add(r.get("track_id"))
+    # JSON part maps and staff overrides use unique string keys. Keep the
+    # display name separately so two identically named parts retain their labels.
+    used = set(owners)
+    keys = {}
+    for r in pitched:
+        name = r.get("track_name", r["name"])
+        track_id = r.get("track_id")
+        if len(owners[name]) > 1 and track_id is not None:
+            if track_id not in keys:
+                key = f"{name} [track {track_id}]"
+                while key in used:
+                    key += "_"
+                used.add(key)
+                keys[track_id] = key
+            r["track_key"] = keys[track_id]
+        else:
+            r["track_key"] = name
 
 
 def decode(data):
@@ -99,14 +175,17 @@ def decode(data):
             warnings.append(dict(offset=error.offset, region_offset=start, message=str(error)))
     if not offsets:
         warnings.append(dict(offset=4, message="No supported region markers"))
+    attach_loop_spans(data, records)
+    attach_track_names(data, records)
     tracks = {}
     counts = dict(pitched=0, automation=0, drummer_candidate=0, unsupported=0)
     for record in records:
         counts[record["kind"]] += 1
         if record["kind"] in ("pitched", "drummer_candidate"):
-            tracks.setdefault(record["name"], []).append(record["offset"])
+            tracks.setdefault(record.get("track_key", record["name"]), []).append(record["offset"])
     return dict(records=records, track_name_candidates=tracks, counts={
         **counts, "region_markers": len(offsets),
+        "cached_percussion_hits": sum(len(r.get("cached_hits", [])) for r in records),
         "pitched_notes": sum(len(record.get("notes", [])) for record in records),
     }, metadata_candidates={"ticks_per_quarter": 960, "source_origin_ticks": 38400,
                             "tempo_sequence_offsets": [m.start() for m in re.finditer(SEQUENCE + b"\x03", data)]},

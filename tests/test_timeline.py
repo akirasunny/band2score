@@ -92,7 +92,11 @@ class ProjectTimelineTests(unittest.TestCase):
             tracks, _, _, _ = extract(load(PROJECT))
         expected = Counter((name, *entry) for name, entries in tracks.items() for entry in entries)
         events = timeline["events"]
-        actual = Counter((e["track_name_candidate"], e["onset_tick"], e["end_tick"], e["pitch"]) for e in events)
+        # The legacy extractor labels events by region rather than by track.
+        from band2score.parser.decoder import decode
+        records = decode((PROJECT / "Alternatives/000/ProjectData").read_bytes())["records"]
+        labels = {r["offset"]: r["name"] for r in records}
+        actual = Counter((labels[e["region_offset"]], e["onset_tick"], e["end_tick"], e["pitch"]) for e in events)
         self.assertEqual(expected, actual)
         self.assertEqual(len(timeline["regions"]), 27)
         self.assertEqual(len(events), 1596)
@@ -103,3 +107,66 @@ class ProjectTimelineTests(unittest.TestCase):
         omitted = {(d["region_offset"], d["iteration"], d["note_offset"]) for d in timeline["diagnostics"]
                    if d["reason"] == "outside_playback_window"}
         self.assertEqual(len(identities | omitted), 1598)
+
+
+class EmbeddedLoopTests(unittest.TestCase):
+    def test_project_loop_windows_and_partial_last_cycle(self):
+        from band2score.parser.decoder import decode
+
+        project = next((ROOT / "input").glob("M09*/Alternatives/000/ProjectData"), None)
+        if project is None:
+            self.skipTest("local loop project unavailable")
+        report = decode(project.read_bytes())
+        timeline = build_timeline(dict(report, selected="ProjectData", sha256="local"))
+        loops = [r for r in timeline["regions"] if r["loop_period_ticks"]]
+        self.assertEqual(len(loops), 19)
+        self.assertFalse(any("unplaced_note_offsets" in d for d in timeline["diagnostics"]))
+        for r in loops:
+            events = [e for e in timeline["events"] if e["region_offset"] == r["offset"]]
+            period, length = r["loop_period_ticks"], r["length_ticks"]
+            if r["track_name_candidate"] == "Guzheng":
+                self.assertIn(period, (960, 1920))
+                self.assertEqual(length, 4 * period)
+            elif r["track_name_candidate"] == "Taiko Drums":
+                self.assertEqual(period, 3840)
+                self.assertIn(length, (96000, 23040))
+            else:
+                self.assertEqual((period, length, len(events)), (3840, 228960, 239))
+            self.assertEqual(max(e["end_tick"] for e in events), r["start_ticks"] + length)
+
+    def test_flag_23_arrangement_entry_for_flag_22_region(self):
+        from struct import pack_into
+        from band2score.parser.decoder import SEQUENCE, attach_loop_spans
+
+        header = bytearray(36)
+        header[:14] = SEQUENCE + bytes.fromhex("1700000004000000")
+        pack_into("<I", header, 28, 48)
+        entry = bytearray(48)
+        pack_into("<III", entry, 0, 32, 122880 + 34560, 84)
+        entry[13], entry[23], entry[39] = 23, 0x89, 0x88
+        pack_into("<II", entry, 28, 26880, 84)
+        timing = dict(start_ticks=122880, length_ticks=7680, source_offset_ticks=0)
+        region = dict(region_id=84, kind="pitched", playback_flag_candidate=22,
+                      timing_candidates=timing, offset=1, sequence_offset=2, sequence_id=3,
+                      name="Piano", notes=[note(4, 38400, 7680)])
+        attach_loop_spans(header + entry, [region])
+        report = dict(records=[region], selected="ProjectData", sha256="example", warnings=[],
+                      metadata_candidates=dict(ticks_per_quarter=960, source_origin_ticks=38400))
+        events = build_timeline(report)["events"]
+        self.assertEqual([(e["onset_tick"], e["end_tick"]) for e in events],
+                         [(122880, 130560), (130560, 138240), (138240, 145920), (145920, 149760)])
+
+    def test_trimmed_loop_within_one_cycle(self):
+        record = dict(region_id=1, kind="pitched", playback_flag_candidate=22,
+                      timing_candidates=dict(start_ticks=100, length_ticks=30, source_offset_ticks=20),
+                      loop_playback_length_ticks=30, offset=1, sequence_offset=2, sequence_id=3,
+                      name="Piano", notes=[note(4, 100, 20), note(5, 120, 30), note(6, 150, 5)])
+        report = dict(records=[record], selected="ProjectData", sha256="example", warnings=[],
+                      metadata_candidates=dict(ticks_per_quarter=960, source_origin_ticks=100))
+        for length in (30, 25):
+            record["loop_playback_length_ticks"] = length
+            events = build_timeline(report)["events"]
+            self.assertEqual([(e["note_offset"], e["onset_tick"], e["end_tick"]) for e in events],
+                             [(5, 100, 100 + length)])
+        record["loop_playback_length_ticks"] = 31
+        self.assertEqual(build_timeline(report)["diagnostics"][0]["reason"], "unresolved_trimmed_loop_restart")

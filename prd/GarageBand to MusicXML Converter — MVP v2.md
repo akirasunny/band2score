@@ -24,20 +24,11 @@ Inventory the supplied repository, scripts, projects and reference outputs befor
 - `notation_normalization.py`
 - `add_drummer.py`
 
-Also inspect any saved parser JSON, timeline JSON and `M01_automation_raw.json`. Do not assume these files are present or that their implementations are correct. Identify duplicated logic, hard-coded offsets, piece-specific patches, implicit assumptions, and dependencies. Record reproducible baseline commands and results; preserve the legacy implementation until replacements pass regression tests.
+Also inspect any saved parser JSON, timeline JSON and raw automation snapshots. Do not assume these files are present or that their implementations are correct. Identify duplicated logic, hard-coded offsets, piece-specific patches, implicit assumptions, and dependencies. Record reproducible baseline commands and results; preserve the legacy implementation until replacements pass regression tests.
 
 ### Reference fixtures
 
-All fixtures can be found in `./fixtures`. Inspect the following only for this phase.
-
-| Project / reference | User-confirmed status | Regression focus |
-|---|---|---|
-| 名二子說 v5 | Accepted | Mid-measure key changes, tempo completeness, piano grand staff, Koto bass clef, deleted empty track, rest cleanup |
-| 三夢記 v2 | Note correctness accepted; single treble staves requested for Piano and Harp | Region repetition, source offsets, removal of six leading empty measures, tempo relocation, staff overrides |
-| 無可奈何 v3_drums | Musical correctness accepted; notation quality rejected | Six pitched parts plus two Drummer parts, tuplets, percussion mapping, timeline preservation; negative notation examples |
-| 不繫舟 (if available) | Earlier version exhibited misalignment from measure 73 | Region trimming, source offsets, loop boundaries |
-
-Treat accepted scores as musical reference fixtures, not byte-identical notation targets. Record which properties are user-confirmed and which are merely inferred from earlier experiments. Do not use the rejected notation of 無可奈何 as a visual gold standard.
+Use the local reference corpus to cover mid-measure metadata changes, staff overrides, cropped introductions, repeated or trimmed regions, cached percussion and notation readability. Record acceptance per property. A score may establish correct notes and timing while still illustrating a rest, tie or beaming defect. Use project bytes to resolve timing questions where the reference score is inconclusive.
 
 ## Phase 1 — GarageBand binary format audit
 
@@ -57,11 +48,11 @@ These are investigation leads, not a universal format specification. Document ve
 
 ### Drummer support
 
-Earlier experiments on 無可奈何 reported six regions and 342 candidate generated percussion events, with two resulting percussion parts accepted by the user. Verify these counts and track associations against the actual source and scripts; do not hard-code them. Generated note events may coexist with generator configuration (complexity, intensity, fills, kit settings and seeds). Extract cached/generated events through the shared sequence decoder when available; do not attempt to recreate the proprietary Drummer engine. Preserve raw MIDI note numbers and velocities. Treat General MIDI mapping as a provisional fallback, not proof of Apple kit mappings (especially note 33). Prefer verified kit mappings; report unknown instruments and provide explicit include/exclude and mapping overrides. If no reliable generated events exist, warn and skip the affected track only when the user permits partial output.
+Verify candidate event counts and track associations against source records and reference scores. Generated note events may coexist with generator configuration (complexity, intensity, fills, kit settings and seeds). Extract cached/generated events through the shared sequence decoder when available; do not attempt to recreate the proprietary Drummer engine. Preserve raw MIDI note numbers and velocities. Treat General MIDI mapping as a provisional fallback, not proof of Apple kit mappings (especially note 33). Prefer verified kit mappings; report unknown instruments and provide explicit include/exclude and mapping overrides. If no reliable generated events exist, warn and skip the affected track only when the user permits partial output.
 
 ### Automation extraction (experimental, optional)
 
-The target user draws volume automation curves rather than relying primarily on note velocity for dynamics. Earlier experiments reported 16 automation blocks, eight non-empty, in 無可奈何. Recheck these observations. Preserve raw payloads losslessly with offsets, candidate track/parameter identifiers and provenance. Where verified, decode control-point times, values, units and interpolation. Do not invent dB values or assign uncertain points to tracks. Export automation separately as JSON; incomplete decoding must not block ordinary score conversion. Do not generate dynamics, hairpins or playback expression from automation in this MVP. Future phrase-level dynamics analysis should be an optional independent module.
+The target user draws volume automation curves rather than relying primarily on note velocity for dynamics. Preserve raw payloads losslessly with offsets, candidate track/parameter identifiers and provenance. Where verified, decode control-point times, values, units and interpolation. Do not invent dB values or assign uncertain points to tracks. Export automation separately as JSON; incomplete decoding must not block ordinary score conversion. Do not generate dynamics, hairpins or playback expression from automation in this MVP. Future phrase-level dynamics analysis should be an optional independent module.
 
 ## Phase 2 — Intermediate representations and timeline reconstruction
 
@@ -83,7 +74,7 @@ Operate on the reconstructed timeline, not on already serialized MusicXML.
 
 - Default to a configurable sixteenth-note binary grid, with local adaptation to eighths, shorter meaningful subdivisions and ternary grids.
 - Detect tuplets before ordinary quantization. Compare candidate grids using onset/duration error, musical context and notation complexity; do not force all events onto a single grid.
-- Preserve continuous sixteenth-note triplets (three notes per eighth-note span, six per quarter-note beat). In 無可奈何, measures 67–75 and 85 of Arpeggios are explicit user-confirmed test passages; do not assume every measure is fully occupied.
+- Preserve continuous sixteenth-note triplets (three notes per eighth-note span, six per quarter-note beat). Verify both full measures and partially occupied triplet groups against accepted reference passages.
 - Normalize onsets and durations separately; distinguish humanization, articulation gaps, sustained notes and genuine repeated attacks. Never merge distinct attacks into a sustained note merely because pitches match.
 - Preserve meaningful short notes and rhythmic contrasts. Do not convert short notes to grace notes without evidence or explicit policy.
 - Use tolerances and report significant timing changes, clipping, duplicate removal and collisions. Keep raw timing available for optional MIDI export.
@@ -108,7 +99,7 @@ This is a separate musical spelling stage, not another quantization pass. Its ou
 - Minimize voices; avoid redundant voices created solely by timing artifacts. Do not merge unrelated lines to reduce voice count.
 - Preserve separate instrument tracks as separate parts. Choose single staff or grand staff based on range, texture and user overrides, not instrument name alone.
 - For grand staff, consider phrase continuity, chord shape, hand span and ledger lines; do not split every note at middle C. Staff assignment must not transpose pitches.
-- Support explicit per-track clef/staff overrides: e.g. Piano2 grand staff and Koto bass clef in 名二子說; Piano and Harp single treble staff in 三夢記.
+- Support explicit per-track overrides for grand staff, single treble staff and bass clef.
 - Omit deleted tracks and optionally omit genuinely empty tracks, with diagnostics; do not confuse a deleted track with a temporarily silent one.
 
 ### Percussion notation
@@ -121,7 +112,7 @@ This is a separate musical spelling stage, not another quantization pass. Its ou
 ### Key, meter and tempo
 
 - Preserve verified metadata and accept explicit overrides when source decoding is uncertain. Do not silently assume a key from pitch distribution.
-- Apply key-aware enharmonic spelling without changing sounding pitch. Support mid-measure key changes (e.g. 名二子說 measures 87 and 88 halfway through each measure).
+- Apply key-aware enharmonic spelling without changing sounding pitch. Support mid-measure key changes at exact positions within the bar.
 - Preserve every verified tempo event, including fractional BPM and gradual changes, at its exact musical position. Distinguish playback tempo from visible metronome marks; avoid cluttering the score with intermediate ramp values.
 - Do not infer or display ritardando/crescendo text without a documented policy or user input.
 
@@ -161,8 +152,8 @@ Test each layer independently, then run end-to-end regression fixtures. Use smal
 
 - Assert conventional duration spelling, beat-aware rests and beams, valid ties and tuplets, and minimal necessary voices.
 - Test a sustained note spanning multiple subdivisions versus repeated same-pitch attacks; they must remain distinguishable.
-- Negative regressions: 名二子說 measure 92 Piano2 redundant rest clusters; 無可奈何 measures 17–20 and 21 onward excessive same-note ties; measures 81–82 fragmented rhythms and poor beaming.
-- Preserve the accepted triplet passages in 無可奈何 measures 67–75 and 85.
+- Check parallel voices for redundant rests, sustained passages for excessive ties, and syncopated rhythms for fragmentation and poor beaming.
+- Preserve accepted triplet groupings and their exact timing in both full and partial measures.
 - Test staff overrides, phrase continuity, empty measures, and percussion noteheads/voices.
 - Track diagnostic metrics (unnecessary ties, short residual rests, redundant voices, excessive ledger lines) as review aids, not universal pass/fail thresholds.
 

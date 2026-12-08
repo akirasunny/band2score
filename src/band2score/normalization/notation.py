@@ -12,12 +12,12 @@ def occurrence(event):
     return {key: event[key] for key in ("region_offset", "sequence_offset", "note_offset", "iteration")}
 
 
-def measures(timeline):
+def measures(timeline, minimum_extent=0):
     quarter = timeline["ticks_per_quarter_candidate"]
     meters = {m["tick"]: m for m in timeline["metadata"] if m["kind"] == "meter"}
     if 0 not in meters:
         raise ValueError("Notation requires an opening meter; supply a meter override at tick 0")
-    extent = max([0] + [r["start_ticks"] + r["length_ticks"] for r in timeline["regions"]]
+    extent = max([minimum_extent, timeline.get("minimum_extent", 0)] + [r["start_ticks"] + r["length_ticks"] for r in timeline["regions"]]
                  + [e["end_tick"] for e in timeline["events"]])
     changes = sorted(meters)
     bars = []

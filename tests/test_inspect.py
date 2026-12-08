@@ -144,3 +144,24 @@ class LocalBaseline(unittest.TestCase):
             length = block["payload_length"]
             self.assertEqual(data[start:start + length].hex(), block["payload_hex"])
             self.assertEqual(data[start-4:start-4 + length].hex(), saved["payload_hex"])
+
+
+class TrackIdentityTests(unittest.TestCase):
+    def test_same_named_tracks_and_renamed_regions_keep_source_membership(self):
+        from band2score.parser.decoder import attach_track_names
+
+        data = bytearray(1200)
+        records = []
+        for at, track_id in ((0, 96), (220, 148)):
+            data[at:at+10] = b"ivnE" + bytes.fromhex("0c0014000000")
+            struct.pack_into("<I", data, at+10, track_id)
+            struct.pack_into("<H", data, at+194, 5)
+            data[at+196:at+201] = b"Piano"
+        for seq, track_id, label in ((650, 96, "Intro"), (850, 148, "Intro"), (1050, 96, "Verse")):
+            struct.pack_into("<I", data, seq-111, track_id)
+            records.append(dict(kind="pitched", timing_candidates={}, sequence_offset=seq, name=label))
+        attach_track_names(data, records)
+        first, second, third = records
+        self.assertEqual(first["track_key"], third["track_key"])
+        self.assertNotEqual(first["track_key"], second["track_key"])
+        self.assertEqual([r["track_name"] for r in records], ["Piano"] * 3)

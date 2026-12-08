@@ -88,7 +88,11 @@ def voices(events):
         for chord in layers:
             center = median(e["pitch"] for e in chord)
             free = [lane for lane in lanes if lane[-1][0]["end_tick"] <= start]
-            if free:
+            if lanes and len(free) == len(lanes):
+                # A new monophonic passage belongs in the primary voice. An
+                # empty primary voice makes MuseScore synthesize hidden rests.
+                lane = lanes[0]
+            elif free:
                 lane = min(free, key=lambda v: (abs(center-median(e["pitch"] for e in v[-1])), -v[-1][0]["end_tick"]))
             else:
                 lane = []
@@ -103,6 +107,7 @@ def arrange(rhythm, overrides=None, selected_measures=None):
     if selected - {b["number"] for b in bars}:
         raise ValueError("Requested measure is outside the arrangement")
     tracks = {r["track_name_candidate"]: [] for r in rhythm["regions"]}
+    names = {r["track_name_candidate"]: r.get("track_name") for r in rhythm["regions"]}
     for e in rhythm["events"]:
         tracks.setdefault(e["track_name_candidate"], []).append(e)
     overrides = {} if overrides is None else overrides
@@ -123,7 +128,7 @@ def arrange(rhythm, overrides=None, selected_measures=None):
                 keys.append(dict(tick=event["tick"], tonic="C", mode="major"))
     for track, events in tracks.items():
         layout, staffs = staff_groups(events, overrides.get(track))
-        parts[track] = dict(layout=layout, staves=[])
+        parts[track] = dict(layout=layout, staves=[], name=names.get(track) or track)
         for staff, clef in zip(staffs, LAYOUTS[layout]):
             written = []
             for lane in voices(staff):
