@@ -39,7 +39,7 @@ For a project containing Drummer tracks, `--pitched-only` confirms their exclusi
 
 The exporter reports any written timing adjustments on stderr with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times. Individual notation applications can interpret these offsets differently. See the local report in `prd/phases/phase-7-musicxml.md`.
 
-## Inspect a pitched timeline
+## Inspect a musical timeline
 
 ```sh
 mkdir -p output
@@ -47,6 +47,8 @@ band2score inspect "input/<.band-file-name>.band" --timeline --output "output/ti
 ```
 
 The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. Local phase notes: `prd/phases/phase-2-timeline.md`.
+
+For recognized Drummer regions, raw inspection includes `cached_hits`. Timeline JSON includes a separate `percussion` object with raw MIDI numbers, candidate velocities, source byte offsets, and project attack ticks. Its diagnostics identify excluded attacks, small early-attack adjustments and regions without a usable cache. Explicit measure cropping shifts pitched and percussion events together. MusicXML conversion currently supports pitched-only output.
 
 ## Inspect normalized rhythms
 

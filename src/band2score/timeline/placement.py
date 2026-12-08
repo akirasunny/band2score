@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass
 from operator import itemgetter
 
+from .percussion import percussion_timeline
 from .metadata import apply_metadata
 
 
@@ -97,4 +98,5 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
                 source_origin_ticks_candidate=clock["source_origin_ticks"],
                 regions=[asdict(region) for region in regions], events=events,
                 diagnostics=diagnostics, inspection_warnings=report["warnings"])
+    timeline["percussion"] = percussion_timeline(report["records"], clock)
     return apply_metadata(timeline, report, [] if overrides is None else overrides, start_measure, auto_crop)
