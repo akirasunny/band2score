@@ -103,3 +103,29 @@ class ProjectTimelineTests(unittest.TestCase):
         omitted = {(d["region_offset"], d["iteration"], d["note_offset"]) for d in timeline["diagnostics"]
                    if d["reason"] == "outside_playback_window"}
         self.assertEqual(len(identities | omitted), 1598)
+
+
+class EmbeddedLoopTests(unittest.TestCase):
+    def test_project_loop_windows_and_partial_last_cycle(self):
+        from band2score.parser.decoder import decode
+
+        project = next((ROOT / "input").glob("M09*/Alternatives/000/ProjectData"), None)
+        if project is None:
+            self.skipTest("local loop project unavailable")
+        report = decode(project.read_bytes())
+        timeline = build_timeline(dict(report, selected="ProjectData", sha256="local"))
+        loops = [r for r in timeline["regions"] if r["loop_period_ticks"]]
+        self.assertEqual(len(loops), 19)
+        self.assertFalse(any("unplaced_note_offsets" in d for d in timeline["diagnostics"]))
+        for r in loops:
+            events = [e for e in timeline["events"] if e["region_offset"] == r["offset"]]
+            period, length = r["loop_period_ticks"], r["length_ticks"]
+            if r["track_name_candidate"] == "Guzheng":
+                self.assertIn(period, (960, 1920))
+                self.assertEqual(length, 4 * period)
+            elif r["track_name_candidate"] == "Taiko Drums":
+                self.assertEqual(period, 3840)
+                self.assertIn(length, (96000, 23040))
+            else:
+                self.assertEqual((period, length, len(events)), (3840, 228960, 239))
+            self.assertEqual(max(e["end_tick"] for e in events), r["start_ticks"] + length)

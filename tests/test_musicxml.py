@@ -127,3 +127,20 @@ class MusicXMLTests(unittest.TestCase):
             self.assertEqual(len(bar.findall("note/time-modification")),count)
             for endpoint in ("start","stop"):
                 self.assertEqual(len(bar.findall(f"note/notations/tuplet[@type='{endpoint}']")),count//3)
+
+
+class OffGridExportTests(unittest.TestCase):
+    def test_straight_note_between_unresolved_edges_preserves_playback(self):
+        from band2score.normalization.export import resolve_bar
+
+        notes = [dict(occurrence={"note_offset": 1})]
+        bar = dict(number=1, start_tick=0, end_tick=3840, beat_ticks=960, beats=4, symbols=[
+            dict(kind="unresolved", reason="unspellable_interval", start_tick=0, end_tick=1040),
+            dict(kind="note", type="eighth", notes=notes, start_tick=1040, end_tick=1520),
+            dict(kind="unresolved", reason="unspellable_interval", start_tick=1520, end_tick=3840),
+        ])
+        resolve_bar(bar, 960, "Melody", [])
+        pieces = [s for s in bar["symbols"] if s["kind"] == "note"]
+        self.assertEqual(pieces[0]["start_tick"] + pieces[0]["attack"], 1040)
+        self.assertEqual(pieces[-1]["end_tick"] + pieces[-1]["release"], 1520)
+        self.assertTrue(all(a["end_tick"] == b["start_tick"] for a,b in zip(bar["symbols"], bar["symbols"][1:])))

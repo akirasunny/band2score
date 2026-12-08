@@ -87,6 +87,36 @@ def region_record(data, offset, limit, warnings):
     return record
 
 
+def attach_loop_spans(data, records):
+    loops = {r["region_id"]: r for r in records
+             if r["kind"] == "pitched" and r.get("playback_flag_candidate") in (22, 23)}
+    if not loops:
+        return
+    # The arrangement sequence (owner 4) stores region references in 16-byte cells.
+    spans = {}
+    for match in re.finditer(SEQUENCE + bytes.fromhex("1700000004000000"), data):
+        try:
+            begin, end = payload_bounds(data, match.start(), len(data))
+        except RecordError:
+            continue
+        for at in range(begin, end - 47, 16):
+            if (data[at:at + 4] != b" \0\0\0" or data[at + 13] != 22
+                    or data[at + 23] != 0x89 or data[at + 39] != 0x88):
+                continue
+            region_id = uint(data, at + 32, 4, end)
+            record = loops.get(region_id)
+            if record is None or uint(data, at + 8, 4, end) not in (0, region_id):
+                continue
+            timing = record["timing_candidates"]
+            # This sequence's clock starts nine 4/4 bars before project tick zero.
+            if uint(data, at + 4, 4, end) != timing["start_ticks"] + 34560:
+                continue
+            spans.setdefault(region_id, []).append(uint(data, at + 28, 4, end))
+    for region_id, lengths in spans.items():
+        if len(lengths) == 1 and 0 < lengths[0] < 0x3fffffff:
+            loops[region_id]["loop_playback_length_ticks"] = lengths[0]
+
+
 def decode(data):
     if not data.startswith(MAGIC):
         raise ValueError("Unsupported ProjectData signature at offset 0")
@@ -100,6 +130,7 @@ def decode(data):
             warnings.append(dict(offset=error.offset, region_offset=start, message=str(error)))
     if not offsets:
         warnings.append(dict(offset=4, message="No supported region markers"))
+    attach_loop_spans(data, records)
     tracks = {}
     counts = dict(pitched=0, automation=0, drummer_candidate=0, unsupported=0)
     for record in records:

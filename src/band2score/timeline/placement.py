@@ -74,11 +74,15 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
         flag = record.get("playback_flag_candidate")
         if timing is None:
             reason = "missing_region_timing"
-        elif flag == 22:
+        elif flag in (22, 23) and (not record.get("loop_playback_length_ticks")
+                                   or not timing["length_ticks"] or timing["source_offset_ticks"] != 0):
             reason = "unresolved_loop_period"
-        elif flag not in (4, 5):
+        elif flag not in (4, 5, 22, 23):
             reason = "unsupported_playback_flag"
         else:
+            if flag in (22, 23):
+                timing = dict(timing, loop_period_ticks=timing["length_ticks"],
+                              length_ticks=record["loop_playback_length_ticks"])
             sources[record["sequence_offset"]] = record["notes"]
             regions.append(Region(record["offset"], record["region_id"], record["name"],
                                   record["sequence_offset"], record["sequence_id"], **timing))
