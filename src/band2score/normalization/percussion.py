@@ -4,21 +4,12 @@ from collections import defaultdict
 from fractions import Fraction
 
 from .notation import beam_symbols, measures, spell, vocabulary
-
-# Provisional display choices from the accepted legacy percussion parts.
-KIT = {
-    36: ("Bass Drum", "F", 4), 38: ("Acoustic Snare", "C", 5),
-    40: ("Electric Snare", "C", 5), 42: ("Closed Hi-Hat", "G", 5),
-    43: ("High Floor Tom", "A", 4), 45: ("Low Tom", "B", 4),
-    46: ("Open Hi-Hat", "G", 5), 47: ("Low-Mid Tom", "D", 5),
-    48: ("Hi-Mid Tom", "E", 5), 51: ("Ride Cymbal", "F", 5),
-    57: ("Crash Cymbal 2", "A", 5),
-}
+from .percussion_kit import KIT
 
 
 def instrument(pitch, override):
-    name, step, octave = KIT.get(pitch, (f"Unmapped {pitch}", "F", 4))
-    result = dict(name=name, step=step, octave=octave, notehead="x" if pitch in (42,46,51,57) else "normal")
+    name, step, octave, notehead = KIT.get(pitch, (f"Unmapped {pitch}", "F", 4, "normal"))
+    result = dict(name=name, step=step, octave=octave, notehead=notehead)
     if not isinstance(override, dict) or override.keys() - result.keys():
         raise ValueError(f"Invalid percussion mapping for MIDI {pitch}")
     result.update(override)
