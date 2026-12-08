@@ -84,6 +84,12 @@ band2score inspect "input/<.band-file-name>.band" --timeline --output "output/ti
 
 The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. Local phase notes: `prd/phases/phase-2-timeline.md`.
 
+Track-volume curves appear in `automation.curves`, keyed by each entry’s numeric `track_id`. Each point has its original project position (`original_tick`), position in the current score (`tick`), value and source cell offsets. Offsets refer to bytes in the selected ProjectData. Region and sequence IDs identify the automation block. The samples use the project clock across trims and loops. In 三夢記, for example, the Guzheng curve crosses trimmed region 72 and looped region 80, and Piano samples continue into region 84’s final half-cycle.
+
+With no explicit view, `inspect --start-measure` and `inspect --trim-empty-leading` select timeline JSON. With `--start-measure`, the timeline records `crop.original_start_measure` and `crop.original_start_tick`, including a zero offset for measure 1. Add that tick offset to any cropped point’s `tick` to recover its `original_tick`. On M01 無可奈何, `--start-measure 17` records 61,440 ticks. The meter map determines the offset in projects with meter changes. Automatic cropping uses the same offset for notes, percussion and automation.
+
+An exact sample at the cut keeps its source offset. Between samples, the timeline uses linear interpolation and records both contributing offsets. After the final sample it holds the last level. These boundary rules follow the experimental curve model. Before the first sample, the curve begins at that sample’s own position. Conflicting values at the same tick yield a null value and a diagnostic. Unresolved owners, malformed blocks and competing blocks for one owner are reported under `automation.diagnostics`; their bytes remain available in raw inspection.
+
 For recognized Drummer regions, raw inspection includes `cached_hits`. Timeline JSON includes a separate `percussion` object with raw MIDI numbers, candidate velocities, source byte offsets, and project attack ticks. Its diagnostics identify excluded attacks, small early-attack adjustments and regions without a usable cache. Explicit measure cropping shifts pitched and percussion events together.
 
 ## Inspect normalized rhythms

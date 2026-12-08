@@ -52,8 +52,8 @@ def main(argv=None):
     inspect.add_argument("--quantize", choices=("1/8", "1/16", "1/32"), help="preferred binary grid for --normalized")
     views.add_argument("--timeline", action="store_true", help="emit reconstructed pitched-note timeline JSON")
     crop = inspect.add_mutually_exclusive_group()
-    crop.add_argument("--start-measure", type=int, help="one-based original measure at which to start")
-    crop.add_argument("--trim-empty-leading", action="store_true", help="crop complete empty leading measures")
+    crop.add_argument("--start-measure", type=int, help="start at this original measure (defaults to timeline output)")
+    crop.add_argument("--trim-empty-leading", action="store_true", help="crop complete empty leading measures (defaults to timeline output)")
     inspect.add_argument("--metadata-overrides", type=Path, help="JSON metadata overrides by tick, or by measure for keys")
     convert = commands.add_parser("convert", help="write a MusicXML score including available Drummer performances")
     convert.add_argument("project", type=Path)
@@ -98,8 +98,9 @@ def main(argv=None):
     rhythmic_view = args.normalized or args.notation or args.arranged
     if args.quantize and not rhythmic_view:
         parser.error("--quantize requires --normalized, --notation or --arranged")
-    if not (args.timeline or rhythmic_view) and (args.start_measure is not None or args.trim_empty_leading or args.metadata_overrides):
-        parser.error("Metadata overrides and cropping require a timeline or notation view")
+    needs_timeline = args.timeline or rhythmic_view or args.start_measure is not None or args.trim_empty_leading
+    if args.metadata_overrides and not needs_timeline:
+        parser.error("Metadata overrides require a timeline or notation view")
     stage = "inspect_project"
     details = dict(project=str(args.project), output=str(args.output) if args.output else None)
     try:
@@ -111,7 +112,7 @@ def main(argv=None):
             drums = sorted({r["name"] for r in report["records"] if r["kind"] == "drummer_candidate"})
             if drums:
                 print("Excluded Drummer tracks:", ", ".join(drums), file=sys.stderr)
-        if args.timeline or rhythmic_view:
+        if needs_timeline:
             stage = "build_timeline"
             overrides = []
             if args.metadata_overrides:
