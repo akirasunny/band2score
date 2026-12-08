@@ -92,6 +92,18 @@ An exact sample at the cut keeps its source offset. Between samples, the timelin
 
 For recognized Drummer regions, raw inspection includes `cached_hits`. Timeline JSON includes a separate `percussion` object with raw MIDI numbers, candidate velocities, source byte offsets, and project attack ticks. Its diagnostics identify excluded attacks, small early-attack adjustments and regions without a usable cache. Explicit measure cropping shifts pitched and percussion events together.
 
+## Inspect interpreted dynamics
+
+```sh
+band2score inspect "input/M01 無可奈何_score.band" --dynamics --start-measure 2 --output "output/M01_dynamics_measure_2.json"
+```
+
+The JSON includes the timeline, its crop offset, and `dynamics.tracks`. Each track lists its sounding intervals, discrete levels and hairpins. A hairpin carries its direction and both endpoints. Event `tick` and `end_tick` use the current score clock; `original_tick` and `original_end_tick` use the project clock. The source offsets and unsnapped sample positions link decisions back to the automation curve. The `decisions` array explains simplification, silence, repeated levels, small changes and ambiguous samples.
+
+The interpreter combines overlapping pitched notes by source track ID and uses the existing percussion voices’ written hit durations. It evaluates the curve at each entrance and release, preserving changes inside sustained notes. It suppresses fluctuations smaller than 10 volume units and simplifies intermediate samples with a vertical error tolerance of 4. The seven levels run from ppp to ff with thresholds at 15, 35, 55, 75, 95 and 115. At a threshold the higher level applies.
+
+A significant transition lasting at least half the beat at its start can produce a hairpin. At 960 ticks per quarter this means 480 ticks in 4/4 and 720 ticks in 6/8, where the beat is a dotted quarter. An absent meter uses a quarter-note beat. Positions snap to sixteenths within the sounding interval. Short changes use a discrete mark, and automation during rests informs the next entrance. `--dynamics` is an inspection view; score engraving is scheduled for a later phase.
+
 ## Inspect normalized rhythms
 
 ```sh

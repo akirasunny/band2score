@@ -12,6 +12,8 @@ def percussion_timeline(records, clock):
         context = dict(track_name_candidate=record["name"], region_offset=record["offset"],
                        sequence_offset=record["sequence_offset"], region_id=record["region_id"],
                        sequence_id=record["sequence_id"])
+        if "owner_id_candidate" in record:
+            context["track_id"] = record["owner_id_candidate"]
         timing = record.get("timing_candidates")
         hits = record.get("cached_hits", [])
         flag = record.get("playback_flag_candidate")

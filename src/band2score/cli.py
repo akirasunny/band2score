@@ -10,6 +10,7 @@ import zipfile
 
 from .error_report import error_message
 from .musicxml.append import append_parts
+from .normalization.dynamics import interpret_dynamics
 from .normalization.percussion import percussion_parts
 from .musicxml.writer import serialize
 from .normalization.export import prepare_export
@@ -50,6 +51,7 @@ def main(argv=None):
     inspect.add_argument("--measure", type=int, action="append", help="show a notation measure (repeatable)")
     views.add_argument("--normalized", action="store_true", help="emit normalized pitched rhythms")
     inspect.add_argument("--quantize", choices=("1/8", "1/16", "1/32"), help="preferred binary grid for --normalized")
+    views.add_argument("--dynamics", action="store_true", help="include interpreted dynamics in timeline JSON")
     views.add_argument("--timeline", action="store_true", help="emit reconstructed pitched-note timeline JSON")
     crop = inspect.add_mutually_exclusive_group()
     crop.add_argument("--start-measure", type=int, help="start at this original measure (defaults to timeline output)")
@@ -98,7 +100,8 @@ def main(argv=None):
     rhythmic_view = args.normalized or args.notation or args.arranged
     if args.quantize and not rhythmic_view:
         parser.error("--quantize requires --normalized, --notation or --arranged")
-    needs_timeline = args.timeline or rhythmic_view or args.start_measure is not None or args.trim_empty_leading
+    dynamics_view = getattr(args, "dynamics", False)
+    needs_timeline = dynamics_view or args.timeline or rhythmic_view or args.start_measure is not None or args.trim_empty_leading
     if args.metadata_overrides and not needs_timeline:
         parser.error("Metadata overrides require a timeline or notation view")
     stage = "inspect_project"
@@ -119,6 +122,9 @@ def main(argv=None):
                 overrides = json.loads(args.metadata_overrides.read_text(encoding="utf-8"), parse_float=Decimal)
             report = build_timeline(report, overrides=overrides, start_measure=args.start_measure,
                                     auto_crop=args.trim_empty_leading)
+        if dynamics_view:
+            stage = "interpret_dynamics"
+            report["dynamics"] = interpret_dynamics(report)
         if converting:
             unresolved = [d for d in report["diagnostics"] if "unplaced_note_offsets" in d]
             if unresolved:
