@@ -84,6 +84,8 @@ def build_timeline(report, *, overrides=None, start_measure=None, auto_crop=Fals
                                   record["sequence_offset"], record["sequence_id"], **timing))
             continue
         diagnostics.append(dict(region_offset=record["offset"], sequence_offset=record["sequence_offset"],
+                                track_name_candidate=record.get("name"), region_id=record.get("region_id"),
+                                timing_candidates=timing,
                                 reason=reason, playback_flag_candidate=flag,
                                 unplaced_note_offsets=[note["offset"] for note in record["notes"]]))
 

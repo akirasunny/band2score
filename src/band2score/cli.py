@@ -8,6 +8,7 @@ import tempfile
 import sys
 import zipfile
 
+from .error_report import error_message
 from .musicxml.append import append_parts
 from .normalization.percussion import percussion_parts
 from .musicxml.writer import serialize
@@ -31,7 +32,13 @@ def inspect_project(project):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="band2score")
+    argv = list(sys.argv[1:] if argv is None else argv)
+
+    class CommandParser(argparse.ArgumentParser):
+        def error(self, message):
+            super().error(error_message(ValueError(message), argv, "arguments"))
+
+    parser = CommandParser(prog="band2score")
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="inspect candidate raw project records")
     inspect.add_argument("project", type=Path)
@@ -93,10 +100,13 @@ def main(argv=None):
         parser.error("--quantize requires --normalized, --notation or --arranged")
     if not (args.timeline or rhythmic_view) and (args.start_measure is not None or args.trim_empty_leading or args.metadata_overrides):
         parser.error("Metadata overrides and cropping require a timeline or notation view")
+    stage = "inspect_project"
+    details = dict(project=str(args.project), output=str(args.output) if args.output else None)
     try:
         if args.output and args.project.is_dir() and args.output.resolve().is_relative_to(args.project.resolve()):
             raise ValueError("Inspection output must be outside the source package")
         report = inspect_project(args.project)
+        details.update(selected=report["selected"], sha256=report["sha256"], counts=report["counts"])
         if converting:
             drums = sorted({r["name"] for r in report["records"] if r["kind"] == "drummer_candidate"})
             if drums and not (args.pitched_only or include_drums):
@@ -104,17 +114,23 @@ def main(argv=None):
             if drums and args.pitched_only:
                 print("Excluded Drummer tracks:", ", ".join(drums), file=sys.stderr)
         if args.timeline or rhythmic_view:
+            stage = "build_timeline"
             overrides = []
             if args.metadata_overrides:
                 overrides = json.loads(args.metadata_overrides.read_text(encoding="utf-8"), parse_float=Decimal)
             report = build_timeline(report, overrides=overrides, start_measure=args.start_measure,
                                     auto_crop=args.trim_empty_leading)
-        if converting and any("unplaced_note_offsets" in d for d in report["diagnostics"]):
-            raise ValueError("Pitched regions have unresolved placement; inspect the timeline")
+        if converting:
+            unresolved = [d for d in report["diagnostics"] if "unplaced_note_offsets" in d]
+            if unresolved:
+                total = sum(len(d["unplaced_note_offsets"]) for d in unresolved)
+                details.update(unresolved_regions=unresolved, unplaced_note_count=total, crop=report.get("crop"))
+                raise ValueError(f"Unresolved placement in {len(unresolved)} pitched regions ({total} source notes)")
         if converting or appending:
             provenance = {"band2score-source-sha256":report["sha256"],
                           "band2score-start-tick":(report.get("crop") or {}).get("original_start_tick",0)}
         if include_drums:
+            stage = "percussion"
             mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if args.kit_map else {}
             drum_parts, extent, diagnostics = percussion_parts(report,mapping,args.omit_unavailable_drums)
             report["minimum_extent"] = extent
@@ -126,13 +142,17 @@ def main(argv=None):
                 data = append_parts(args.score,dict(parts=drum_parts,metadata=report["metadata"],tempo_directions=[],
                                     ticks_per_quarter_candidate=report["ticks_per_quarter_candidate"],provenance=provenance))
         if rhythmic_view:
+            stage = "normalize"
             report = normalize(report, args.quantize or "1/16")
         if args.arranged:
+            stage = "arrange"
             layouts = json.loads(args.staff_overrides.read_text(encoding="utf-8")) if args.staff_overrides else {}
             report = arrange(report, layouts, args.measure)
         if args.notation:
+            stage = "notation"
             report = notation(report, args.measure)
         if converting:
+            stage = "export_musicxml"
             for issue in prepare_export(report):
                 print("Export spelling:", json.dumps(issue), file=sys.stderr)
             if include_drums:
@@ -142,6 +162,7 @@ def main(argv=None):
             report["provenance"] = provenance
             data = serialize(report)
         if converting or appending:
+            stage = "write_output"
             args.output.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=args.output.parent) as tmp:
                 tmp.write(data)
@@ -151,13 +172,14 @@ def main(argv=None):
             return 0
         result = json.dumps(report, ensure_ascii=False, indent=2)
         if args.output:
+            stage = "write_output"
             args.output.parent.mkdir(parents=True, exist_ok=True)
             with args.output.open("x", encoding="utf-8") as stream:
                 print(result, file=stream)
         else:
             print(result)
     except (ValueError, OSError, zipfile.BadZipFile, RuntimeError, EOFError) as error:
-        parser.exit(1, f"band2score: {error}\n")
+        parser.exit(1, "band2score: " + error_message(error, argv, stage, details) + "\n")
     return 0
 
 
