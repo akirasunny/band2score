@@ -1,8 +1,10 @@
 """Assign pitched occurrences to written chords, voices and staves."""
 
 from collections import defaultdict
+from itertools import chain
 from statistics import median
 
+from .directions import assign_directions
 from .notation import measures, occurrence, spell_track
 from .rhythm import nearest
 
@@ -206,6 +208,17 @@ def arrange(rhythm, overrides=None, selected_measures=None):
             else:
                 diagnostics.append(dict(reason="unknown_key_spelling", event=event))
                 keys.append(dict(tick=event["tick"], tonic="C", mode="major"))
+    curves = {c["track_id"]: c for c in rhythm.get("automation", {}).get("curves", [])}
+    intervals = defaultdict(lambda: defaultdict(list))
+    if curves:
+        # Interpret from the placed performance clock, including tails trimmed during spelling.
+        removed = (d["event"] for d in rhythm["rhythm_diagnostics"]
+                   if d["reason"] == "clipped_region_tail_at_next_attack")
+        for event in chain(rhythm["events"], removed):
+            owner = event.get("track_id")
+            intervals[event["track_name_candidate"]][owner].append((
+                event.get("original_onset_tick", event["onset_tick"]),
+                event.get("original_end_tick", event["end_tick"])))
     for track, events in tracks.items():
         layout, staffs = staff_groups(written_phrases(events, rhythm["ticks_per_quarter_candidate"], bars), overrides.get(track))
         parts[track] = dict(layout=layout, staves=[], name=names.get(track) or track)
@@ -247,6 +260,8 @@ def arrange(rhythm, overrides=None, selected_measures=None):
             parts[track]["staves"].append(dict(clef=clef, voices=[
                 dict(number=i, measures=[b for b in voice if not selected or b["number"] in selected])
                 for i,voice in enumerate(written, 1)]))
+        issues = assign_directions(parts[track], track, intervals[track], curves, rhythm, bars, selected)
+        diagnostics.extend(dict(issue, part=track) for issue in issues)
     tempos = [e for e in rhythm["metadata"] if e["kind"] == "tempo"]
     directions = []
     for i,event in enumerate(tempos):

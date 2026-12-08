@@ -104,6 +104,16 @@ The interpreter combines overlapping pitched notes by source track ID and uses t
 
 A significant transition lasting at least half the beat at its start can produce a hairpin. At 960 ticks per quarter this means 480 ticks in 4/4 and 720 ticks in 6/8, where the beat is a dotted quarter. An absent meter uses a quarter-note beat. Positions snap to sixteenths within the sounding interval. Short changes use a discrete mark, and automation during rests informs the next entrance. `--dynamics` is an inspection view; score engraving is scheduled for a later phase.
 
+## Inspect arranged dynamics
+
+```sh
+band2score inspect "input/M01 無可奈何_score.band" --arranged --include-drums --measure 76 --output "output/M01_arranged_measure_76.json"
+```
+
+Each part’s `dynamics_directions` array contains discrete levels and paired hairpin endpoints. Each direction identifies its source track and byte offsets, staff, placement, original project tick, cropped score tick, measure number and offset in ticks within that measure. Both endpoints of a hairpin carry the same `pair_id`, `start_tick` and `end_tick`. At a shared tick the order is stop, level, start. Measure filtering displays endpoints in the selected bars and retains their full pair identity. A shared barline belongs to the following measure, and the score’s closing barline belongs to the final measure.
+
+The arranger places a direction once below staff 1. On a grand staff this puts the marking between the staves. The placement was compared in MuseScore Studio on the Guzheng diminuendo in M01 measure 76. Single-staff parts use the same anchor after treble or bass overrides. Add `--include-drums` to see the percussion arrangement. The arranger follows each written hit back to its source owner and reports overlapping owners in `arrangement_diagnostics`. It omits conflicting spans and resumes the effective level when ownership becomes clear. Conversion and percussion append prepare this same part model for the MusicXML serialization phase.
+
 ## Inspect normalized rhythms
 
 ```sh

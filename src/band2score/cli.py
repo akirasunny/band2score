@@ -10,6 +10,7 @@ import zipfile
 
 from .error_report import error_message
 from .musicxml.append import append_parts
+from .normalization.directions import arrange_percussion_directions
 from .normalization.dynamics import interpret_dynamics
 from .normalization.percussion import percussion_parts
 from .musicxml.writer import serialize
@@ -46,6 +47,7 @@ def main(argv=None):
     inspect.add_argument("-o", "--output", type=Path, help="write JSON to a new file (default: stdout)")
     views = inspect.add_mutually_exclusive_group()
     views.add_argument("--arranged", action="store_true", help="emit pitched arrangement JSON")
+    inspect.add_argument("--include-drums", action="store_true", help="include percussion parts in --arranged")
     inspect.add_argument("--staff-overrides", type=Path, help="JSON object mapping tracks to treble, bass or grand")
     views.add_argument("--notation", action="store_true", help="emit single-voice notation JSON")
     inspect.add_argument("--measure", type=int, action="append", help="show a notation measure (repeatable)")
@@ -88,6 +90,8 @@ def main(argv=None):
     converting = args.command == "convert"
     appending = args.command == "append-drums"
     include_drums = getattr(args,"include_drums",False)
+    if args.command == "inspect" and include_drums and not args.arranged:
+        parser.error("--include-drums requires --arranged")
     if (getattr(args,"kit_map",None) or getattr(args,"omit_unavailable_drums",False)) and not include_drums:
         parser.error("Percussion options cannot be used with --pitched-only")
     if converting and args.output is None:
@@ -136,8 +140,9 @@ def main(argv=None):
                           "band2score-start-tick":(report.get("crop") or {}).get("original_start_tick",0)}
         if include_drums:
             stage = "percussion"
-            mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if args.kit_map else {}
-            drum_parts, extent, diagnostics = percussion_parts(report,mapping,args.omit_unavailable_drums)
+            mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if getattr(args, "kit_map", None) else {}
+            drum_parts, extent, diagnostics = percussion_parts(report, mapping, getattr(args, "omit_unavailable_drums", False))
+            drum_direction_issues = arrange_percussion_directions(report, drum_parts, args.measure)
             report["minimum_extent"] = extent
             for issue in diagnostics:
                 print("Percussion:",json.dumps(issue,ensure_ascii=False),file=sys.stderr)
@@ -153,17 +158,19 @@ def main(argv=None):
             stage = "arrange"
             layouts = json.loads(args.staff_overrides.read_text(encoding="utf-8")) if args.staff_overrides else {}
             report = arrange(report, layouts, args.measure)
+            if converting:
+                for issue in prepare_export(report):
+                    print("Export spelling:", json.dumps(issue), file=sys.stderr)
+            if include_drums:
+                if report["parts"].keys() & drum_parts.keys():
+                    raise ValueError("Ambiguous pitched and percussion part names")
+                report["parts"].update(drum_parts)
+                report["arrangement_diagnostics"].extend(drum_direction_issues)
         if args.notation:
             stage = "notation"
             report = notation(report, args.measure)
         if converting:
             stage = "export_musicxml"
-            for issue in prepare_export(report):
-                print("Export spelling:", json.dumps(issue), file=sys.stderr)
-            if include_drums:
-                if report["parts"].keys() & drum_parts.keys():
-                    raise ValueError("Ambiguous pitched and percussion part names")
-                report["parts"].update(drum_parts)
             report["provenance"] = provenance
             data = serialize(report)
         if converting or appending:

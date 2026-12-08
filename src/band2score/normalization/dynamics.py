@@ -23,6 +23,15 @@ LEVELS = ("ppp", "pp", "p", "mp", "mf", "f", "ff")
 TICK = itemgetter("tick")
 
 
+def written_hit_intervals(part, owners):
+    for voice in part["staves"][0]["voices"]:
+        for bar in voice["measures"]:
+            for symbol in bar["symbols"]:
+                for member in symbol.get("notes", []):
+                    for offset in member["source_offsets"]:
+                        yield owners[offset], (symbol["start_tick"], symbol["end_tick"])
+
+
 def sounding_intervals(timeline, owners):
     intervals = defaultdict(list)
     for note in timeline["events"]:
@@ -39,13 +48,8 @@ def sounding_intervals(timeline, owners):
             return intervals, [dict(reason="unavailable_percussion_timing", detail=str(error))]
         diagnostics.extend(d for d in issues if d["reason"] == "omitted_unavailable_track")
         for part in parts.values():
-            for voice in part["staves"][0]["voices"]:
-                for bar in voice["measures"]:
-                    for symbol in bar["symbols"]:
-                        span = symbol["start_tick"], symbol["end_tick"]
-                        for member in symbol.get("notes", []):
-                            for offset in member["source_offsets"]:
-                                intervals[hit_owners[offset]].append(span)
+            for owner, span in written_hit_intervals(part, hit_owners):
+                intervals[owner].append(span)
     return intervals, diagnostics
 
 
