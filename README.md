@@ -2,7 +2,7 @@
 
 band2score is a local-first Python project for turning GarageBand instrumental tracks into readable, editable MusicXML scores for MuseScore Studio. Its first goal is to preserve the performance across all parts while making sustained notes, repeated attacks, tuplets, and rests easy to read.
 
-**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and exports arranged pitched parts as editable MusicXML.
+**Status:** The CLI runs on Python 3.11+ and inspects raw projects, reconstructs pitched-note timelines, applies metadata overrides and measure crops, normalizes pitched rhythms, and exports editable MusicXML with pitched and cached Drummer parts.
 
 ## Installation
 
@@ -39,6 +39,17 @@ For a project containing Drummer tracks, `--pitched-only` confirms their exclusi
 
 The exporter reports any written timing adjustments on stderr with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times. Individual notation applications can interpret these offsets differently. See the local report in `prd/phases/phase-7-musicxml.md`.
 
+## Export Drummer parts
+
+```sh
+band2score convert "input/<.band-file-name>.band" --include-drums --output "output/full-score.musicxml"
+band2score append-drums "input/<.band-file-name>.band" "output/pitched-score.musicxml" --output "output/score-with-drums.musicxml"
+```
+
+Use the same crop and meter settings when appending. The base score must be uncompressed score-partwise MusicXML with matching measure numbers, meter and duration in every part. New exports carry a project hash and crop tick for an additional alignment check. For older files without those markers, ensure the files represent the same passage. Both commands write to a fresh destination. Drummer tracks lacking a usable cache produce an error; `--omit-unavailable-drums` explicitly permits skipping the affected tracks.
+
+Use `--kit-map "<kit-file-name>.json"` to customize a track's display mapping. For example, `{"Drummer":{"33":{"name":"Custom hit","step":"F","octave":4,"notehead":"x"}}}` keeps MIDI note 33 and changes its printed mapping. Unmapped instruments retain their raw number and receive a diagnostic. Same-note hits that share a written position report the original source offsets. The timeline retains each original velocity and timing. Details are recorded locally in `prd/phases/phase-8b-percussion.md`.
+
 ## Inspect a musical timeline
 
 ```sh
@@ -48,7 +59,7 @@ band2score inspect "input/<.band-file-name>.band" --timeline --output "output/ti
 
 The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. Local phase notes: `prd/phases/phase-2-timeline.md`.
 
-For recognized Drummer regions, raw inspection includes `cached_hits`. Timeline JSON includes a separate `percussion` object with raw MIDI numbers, candidate velocities, source byte offsets, and project attack ticks. Its diagnostics identify excluded attacks, small early-attack adjustments and regions without a usable cache. Explicit measure cropping shifts pitched and percussion events together. MusicXML conversion currently supports pitched-only output.
+For recognized Drummer regions, raw inspection includes `cached_hits`. Timeline JSON includes a separate `percussion` object with raw MIDI numbers, candidate velocities, source byte offsets, and project attack ticks. Its diagnostics identify excluded attacks, small early-attack adjustments and regions without a usable cache. Explicit measure cropping shifts pitched and percussion events together.
 
 ## Inspect normalized rhythms
 

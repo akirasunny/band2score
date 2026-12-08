@@ -8,6 +8,8 @@ import tempfile
 import sys
 import zipfile
 
+from .musicxml.append import append_parts
+from .normalization.percussion import percussion_parts
 from .musicxml.writer import serialize
 from .normalization.export import prepare_export
 from .normalization.arrangement import arrange
@@ -49,7 +51,11 @@ def main(argv=None):
     convert = commands.add_parser("convert", help="write a pitched MusicXML score")
     convert.add_argument("project", type=Path)
     convert.add_argument("-o", "--output", type=Path)
-    convert.add_argument("--pitched-only", action="store_true", help="explicitly exclude Drummer tracks")
+    selection = convert.add_mutually_exclusive_group()
+    selection.add_argument("--include-drums", action="store_true", help="include cached Drummer percussion")
+    convert.add_argument("--omit-unavailable-drums", action="store_true", help="skip whole Drummer tracks with unusable regions")
+    convert.add_argument("--kit-map", type=Path, help="per-track JSON percussion display overrides")
+    selection.add_argument("--pitched-only", action="store_true", help="explicitly exclude Drummer tracks")
     convert.add_argument("--staff-overrides", type=Path)
     convert.add_argument("--metadata-overrides", type=Path, help="JSON metadata overrides by tick, or by measure for keys")
     convert.add_argument("--quantize", choices=("1/8", "1/16", "1/32"))
@@ -57,8 +63,24 @@ def main(argv=None):
     crop.add_argument("--start-measure", type=int)
     crop.add_argument("--trim-empty-leading", action="store_true")
     convert.set_defaults(arranged=True, notation=False, timeline=False, normalized=False, measure=None)
+    append = commands.add_parser("append-drums", help="append percussion to an existing MusicXML score")
+    append.add_argument("project", type=Path)
+    append.add_argument("score", type=Path)
+    append.add_argument("-o","--output",type=Path,required=True)
+    append.add_argument("--omit-unavailable-drums",action="store_true")
+    append.add_argument("--kit-map",type=Path)
+    append.add_argument("--metadata-overrides",type=Path)
+    crop = append.add_mutually_exclusive_group()
+    crop.add_argument("--start-measure",type=int)
+    crop.add_argument("--trim-empty-leading",action="store_true")
+    append.set_defaults(arranged=False, notation=False, timeline=True, normalized=False, measure=None,
+                        staff_overrides=None, quantize=None, include_drums=True)
     args = parser.parse_args(argv)
     converting = args.command == "convert"
+    appending = args.command == "append-drums"
+    include_drums = getattr(args,"include_drums",False)
+    if (getattr(args,"kit_map",None) or getattr(args,"omit_unavailable_drums",False)) and not include_drums:
+        parser.error("Percussion options require --include-drums or append-drums")
     if converting and args.output is None:
         stem = args.project.name.removesuffix(".zip").removesuffix(".band")
         args.output = Path("output") / (stem + ".musicxml")
@@ -77,9 +99,9 @@ def main(argv=None):
         report = inspect_project(args.project)
         if converting:
             drums = sorted({r["name"] for r in report["records"] if r["kind"] == "drummer_candidate"})
-            if drums and not args.pitched_only:
-                raise ValueError("Drummer tracks present; use --pitched-only to exclude: " + ", ".join(drums))
-            if drums:
+            if drums and not (args.pitched_only or include_drums):
+                raise ValueError("Drummer tracks present; choose --include-drums or --pitched-only for: " + ", ".join(drums))
+            if drums and args.pitched_only:
                 print("Excluded Drummer tracks:", ", ".join(drums), file=sys.stderr)
         if args.timeline or rhythmic_view:
             overrides = []
@@ -89,6 +111,20 @@ def main(argv=None):
                                     auto_crop=args.trim_empty_leading)
         if converting and any("unplaced_note_offsets" in d for d in report["diagnostics"]):
             raise ValueError("Pitched regions have unresolved placement; inspect the timeline")
+        if converting or appending:
+            provenance = {"band2score-source-sha256":report["sha256"],
+                          "band2score-start-tick":(report.get("crop") or {}).get("original_start_tick",0)}
+        if include_drums:
+            mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if args.kit_map else {}
+            drum_parts, extent, diagnostics = percussion_parts(report,mapping,args.omit_unavailable_drums)
+            report["minimum_extent"] = extent
+            for issue in diagnostics:
+                print("Percussion:",json.dumps(issue,ensure_ascii=False),file=sys.stderr)
+            if appending:
+                if not drum_parts:
+                    raise ValueError("No Drummer tracks to append")
+                data = append_parts(args.score,dict(parts=drum_parts,metadata=report["metadata"],tempo_directions=[],
+                                    ticks_per_quarter_candidate=report["ticks_per_quarter_candidate"],provenance=provenance))
         if rhythmic_view:
             report = normalize(report, args.quantize or "1/16")
         if args.arranged:
@@ -99,7 +135,13 @@ def main(argv=None):
         if converting:
             for issue in prepare_export(report):
                 print("Export spelling:", json.dumps(issue), file=sys.stderr)
+            if include_drums:
+                if report["parts"].keys() & drum_parts.keys():
+                    raise ValueError("Ambiguous pitched and percussion part names")
+                report["parts"].update(drum_parts)
+            report["provenance"] = provenance
             data = serialize(report)
+        if converting or appending:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=args.output.parent) as tmp:
                 tmp.write(data)
