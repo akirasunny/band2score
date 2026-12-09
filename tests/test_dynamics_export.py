@@ -4,6 +4,7 @@ from fractions import Fraction
 from io import StringIO
 import json
 from pathlib import Path
+import plistlib
 from tempfile import TemporaryDirectory
 import unittest
 import xml.etree.ElementTree as ET
@@ -13,6 +14,8 @@ from band2score.musicxml.writer import serialize
 from band2score.normalization.arrangement import arrange
 from test_arranged_dynamics import curve
 from test_notation import model
+from test_inspect import sample
+from band2score.parser.decoder import SEQUENCE
 
 
 def score_with_wedges():
@@ -100,6 +103,31 @@ class DynamicsExportTests(unittest.TestCase):
         stop = next(d for d in first.findall("direction") if d.find("direction-type/wedge[@type='stop']") is not None)
         self.assertEqual(stop.findtext("offset"), "480")
         self.assertIsNotNone(second.find("direction/direction-type/wedge[@type='stop']"))
+
+    def test_project_without_automation_exports_identically(self):
+        with TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            folder = Path(tmp)
+            project = folder / "no-automation.band"
+            project.mkdir()
+            # Extend the existing one-note binary fixture with a playable region window.
+            data = sample()
+            seq = data.index(SEQUENCE)
+            fields = bytearray(312)
+            fields[-188] = 4
+            fields[-255:-251] = (3840).to_bytes(4, "little")
+            (project / "ProjectData").write_bytes(data[:seq] + fields + data[seq:])
+            (project / "MetaData.plist").write_bytes(plistlib.dumps(
+                dict(SongSignatureNumerator=4, SongSignatureDenominator=4)))
+            scores = []
+            for i, flags in enumerate(([], ["--dynamics=True"], ["--dynamics=False"])):
+                dest = folder / f"{i}.musicxml"
+                main(["convert", str(project), *flags, "-o", str(dest)])
+                scores.append(dest.read_bytes())
+            self.assertEqual(scores, [scores[0]] * 3)
+            root = ET.fromstring(scores[0])
+            self.assertTrue(root.findall(".//note/pitch"))
+            self.assertFalse(root.findall(".//dynamics"))
+            self.assertFalse(root.findall(".//wedge"))
 
     def test_invalid_pairs(self):
         score = score_with_wedges()

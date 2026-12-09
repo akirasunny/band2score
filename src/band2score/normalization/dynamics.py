@@ -17,6 +17,7 @@ class DynamicsSettings:
     level_boundaries: tuple = (15, 35, 55, 75, 95, 115)
     grid_quarters: float = 0.25
     minimum_beats: float = 0.5
+    articulation_gap_quarters: float = 1 / 16  # Two independently displaced endpoints (quarter/32 each).
 
 
 LEVELS = ("ppp", "pp", "p", "mp", "mf", "f", "ff")
@@ -121,7 +122,25 @@ def quantized_positions(anchors, lower, upper, cut, quarter, meters, settings):
     return positions
 
 
-def interpret_track(curve, intervals, quarter, meters, cut, settings):
+def phrasing_intervals(run, spans, max_gap, tolerance):
+    """Continue a curve over a brief articulation when volume is stable through the gap."""
+    phrases = []
+    for start, end in spans:
+        if phrases:
+            release = phrases[-1][1]
+            if start - release <= max_gap and run[0]["tick"] <= release < start <= run[-1]["tick"]:
+                left = bisect_right(run, release, key=TICK)
+                right = bisect_left(run, start, key=TICK)
+                values = [sample(run, release)["value"], sample(run, start)["value"]]
+                values.extend(p["value"] for p in run[left:right])
+                if max(values) - min(values) <= tolerance:
+                    phrases[-1] = (phrases[-1][0], end)
+                    continue
+        phrases.append((start, end))
+    return phrases
+
+
+def interpret_track(curve, intervals, quarter, meters, cut, settings, *, pitched=True):
     events = []
     decisions = []
     last_level = None
@@ -164,7 +183,9 @@ def interpret_track(curve, intervals, quarter, meters, cut, settings):
                              for p in run)
             last_level = last_value = None
             continue
-        for start, end in spans:
+        phrases = phrasing_intervals(run, spans, quarter * settings.articulation_gap_quarters,
+                                    settings.tolerance) if pitched else spans
+        for start, end in phrases:
             lo = max(start, run[0]["tick"])
             hi = min(end, run[-1]["tick"])
             if run[-1] is points[-1] and lo > hi:
@@ -239,6 +260,7 @@ def interpret_dynamics(timeline, settings=DynamicsSettings()):
     intervals, diagnostics = sounding_intervals(timeline, {c["track_id"] for c in curves})
     meters = sorted((m for m in timeline["metadata"] if m["kind"] == "meter"), key=TICK)
     cut = (timeline.get("crop") or {}).get("original_start_tick", 0)
+    pitched_owners = {e["track_id"] for e in timeline["events"]}
     tracks = [interpret_track(c, intervals[c["track_id"]], timeline["ticks_per_quarter_candidate"],
-                              meters, cut, settings) for c in curves]
+                              meters, cut, settings, pitched=c["track_id"] in pitched_owners) for c in curves]
     return dict(settings=asdict(settings), tracks=tracks, diagnostics=diagnostics)

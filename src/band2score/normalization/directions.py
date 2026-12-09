@@ -46,7 +46,8 @@ def assign_directions(part, name, intervals, curves, timeline, bars, selected=()
     for owner, spans in owner_passages(intervals, diagnostics):
         if owner not in curves:
             continue
-        track = interpret_track(curves[owner], spans, quarter, meters, cut, DynamicsSettings())
+        track = interpret_track(curves[owner], spans, quarter, meters, cut, DynamicsSettings(),
+                                pitched="instruments" not in part)
         for event in track["events"]:
             if event["tick"] < bars[0]["start_tick"] or event.get("end_tick", event["tick"]) > bars[-1]["end_tick"]:
                 diagnostics.append(dict(reason="direction_outside_part", track_id=owner, event=event))

@@ -1,4 +1,5 @@
 import json
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -59,6 +60,17 @@ class DynamicsTests(unittest.TestCase):
             self.assertEqual(len(wedges(tr)), count)
         self.assertEqual(wedges(interpreted([(0, 40), (240, 100)], quarter=480)),
                          [(0, 240, "crescendo")])
+
+    def test_articulated_ramp_preserves_short_gates_and_breaks_at_real_rests(self):
+        spans = [(0, 445), (480, 920), (960, 1440)]
+        tr = interpreted([(0, 35), (1440, 95)], spans=spans)
+        self.assertEqual(wedges(tr), [(0, 1440, "crescendo")])
+        self.assertEqual(tr["sounding_intervals"], spans)
+        tr = interpreted([(0, 35), (1440, 95)], spans=[(0, 480), (600, 1440)])
+        self.assertFalse(any(a < 480 and b > 600 for a, b, _ in wedges(tr)))
+        tr = interpreted([(0, 35), (445, 35), (480, 95), (960, 95)], spans=spans)
+        self.assertFalse(wedges(tr))
+        self.assertEqual(marks(tr), [(0, "p"), (480, "f")])
 
     def test_reentry_uses_effective_state_and_conflicts_break_interpolation(self):
         tr = interpreted([(0, 40), (960, 40), (1920, 100), (2400, 100)],
@@ -124,5 +136,9 @@ class DynamicsBaseline(unittest.TestCase):
             for (tick, kind, value), (old, typ, val, _) in zip(sorted(actual), sorted(ref[name]["events"]), strict=True):
                 self.assertEqual((kind, value), (typ, val))
                 self.assertLessEqual(abs(tick-old), 1)
+        # The two wedges in the reference Arpeggios part span separately gated Piano2 triplets.
+        old_arps = ref["Arpeggios"]["events"]
+        self.assertEqual(wedges(by_name["Piano2"]),
+                         [(a[0], b[0], a[2]) for a, b in pairwise(old_arps) if a[1] == "start" and b[1] == "stop"])
         self.assertTrue(marks(by_name["Drummer1"]))
         self.assertTrue(marks(by_name["Drummer2"]))
