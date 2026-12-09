@@ -2,7 +2,7 @@
 
 import re
 
-from .automation import inspect_cells
+from .automation import TERMINATOR, inspect_cells
 from .project import MAGIC
 
 REGION = b"qeSM\x05\x00\x17\x00\x00\x00"
@@ -59,14 +59,18 @@ def region_record(data, offset, limit, warnings):
         name = data[name_start:fields].decode()
     except UnicodeDecodeError as error:
         raise RecordError(name_start + error.start, "Invalid UTF-8 region name") from error
-    sequence = data.find(SEQUENCE, fields, min(limit, fields + 500))
-    if sequence < 0:
-        raise RecordError(fields, f"No supported sequence after {name!r}")
     region_id = uint(data, offset + 10, 4, limit)
     sequence_id = uint(data, offset + 44, 4, limit)
-    if (region_id != uint(data, sequence + 10, 4, limit)
-            or sequence_id != uint(data, sequence + 14, 4, limit)):
-        raise RecordError(sequence + 10, f"Sequence references disagree for {name!r}")
+    candidates = [match.start() for match in re.finditer(SEQUENCE, data[fields:limit])]
+    sequence = next((fields + candidate for candidate in candidates
+                     if fields + candidate + 18 <= limit
+                     and region_id == int.from_bytes(data[fields + candidate + 10:fields + candidate + 14], "little")
+                     and sequence_id == int.from_bytes(data[fields + candidate + 14:fields + candidate + 18], "little")), None)
+    if sequence is None:
+        if candidates:
+            sequence = fields + candidates[0]
+            raise RecordError(sequence + 10, f"Sequence references disagree for {name!r}")
+        raise RecordError(fields, f"No supported sequence after {name!r}")
     if name == "*Automation":
         declared = uint(data, sequence + 28, 4, limit)
         begin = sequence + 36
@@ -97,6 +101,35 @@ def region_record(data, offset, limit, warnings):
     if record["kind"] in ("automation", "drummer_candidate") and sequence - 111 >= fields:
         record["owner_id_candidate"] = uint(data, sequence - 111, 4, sequence)
     return record
+
+
+def classify_structural_sequences(data, records):
+    by_id = {}
+    for record in records:
+        by_id.setdefault(record["region_id"], []).append(record["kind"])
+
+    for record in records:
+        if record["kind"] != "unsupported":
+            continue
+        begin = record["payload_offset"]
+        end = begin + record["payload_length"]
+        if data[begin:end] == TERMINATOR:
+            record["kind"] = "empty_sequence"
+            continue
+
+        # Arrangement and automation directories list child regions in five-cell entries.
+        allowed = {4: ("pitched", "drummer_candidate"), 8: ("automation",)}.get(record["region_id"])
+        size = end - begin - len(TERMINATOR)
+        if not allowed or size <= 0 or size % 80 or data[end-16:end] != TERMINATOR:
+            continue
+        for at in range(begin, end - 16, 80):
+            children = by_id.get(uint(data, at + 32, 4, end), [])
+            if (data[at:at+4] != b"\x20\0\0\0"
+                    or data[at+23:at+72:16] != bytes.fromhex("89888a88")
+                    or len(children) != 1 or children[0] not in allowed):
+                break
+        else:
+            record["kind"] = "region_directory"
 
 
 def attach_loop_spans(data, records):
@@ -211,12 +244,14 @@ def decode(data):
             warnings.append(dict(offset=error.offset, region_offset=start, message=str(error)))
     if not offsets:
         warnings.append(dict(offset=4, message="No supported region markers"))
+    classify_structural_sequences(data, records)
     attach_loop_spans(data, records)
     attach_track_names(data, records)
     tracks = {}
     counts = dict(pitched=0, automation=0, drummer_candidate=0, unsupported=0)
     for record in records:
-        counts[record["kind"]] += 1
+        kind = record["kind"]
+        counts[kind] = counts.get(kind, 0) + 1
         if record["kind"] in ("pitched", "drummer_candidate"):
             tracks.setdefault(record.get("track_key", record["name"]), []).append(record["offset"])
     return dict(records=records, track_name_candidates=tracks, counts={
