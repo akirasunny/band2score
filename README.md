@@ -10,6 +10,10 @@ band2score convert "input/<.band-file-name>.band"
 
 Replace `<.band-file-name>` with the project name without its extension. Conversion includes MIDI instrument tracks and cached Drummer performances by default. Projects without Drummer tracks export normally. Use `--pitched-only` to exclude Drummer tracks. The explicit `--include-drums` flag has the same effect as the default. By default, the converter creates `output/` and writes `output/<.band-file-name>.musicxml`. Choose a fresh filename with `--output` for subsequent exports.
 
+## GarageBand version recommendation
+
+Version 10.4.14 and later ones are recommended.
+
 ## Installation
 
 From the repository root, use Python 3.11 or newer to install the CLI in a virtual environment.

@@ -90,16 +90,20 @@ def region_record(data, offset, limit, warnings):
         record.update(kind="pitched", notes=note_records(data, begin, end, warnings))
     else:
         record.update(kind="unsupported")
+    # Version 2 has a five-byte shorter suffix after the placement fields.
+    if data[offset + 4] == 2:
+        record["region_version"] = 2
+    timing_anchor = sequence + (5 if record.get("region_version") == 2 else 0)
     if record["kind"] in ("pitched", "drummer_candidate"):
         record["metadata_hex"] = data[fields:sequence].hex()
-        if sequence - 311 >= fields:
-            record["playback_flag_candidate"] = data[sequence - 188]
+        if timing_anchor - 311 >= fields:
+            record["playback_flag_candidate"] = data[timing_anchor - 188]
             record["timing_candidates"] = {
-                key: uint(data, sequence - delta, 4, sequence)
+                key: uint(data, timing_anchor - delta, 4, sequence)
                 for key, delta in (("start_ticks", 91), ("length_ticks", 255), ("source_offset_ticks", 311))
             }
-    if record["kind"] in ("automation", "drummer_candidate") and sequence - 111 >= fields:
-        record["owner_id_candidate"] = uint(data, sequence - 111, 4, sequence)
+    if record["kind"] in ("automation", "drummer_candidate") and timing_anchor - 111 >= fields:
+        record["owner_id_candidate"] = uint(data, timing_anchor - 111, 4, sequence)
     return record
 
 
@@ -187,7 +191,8 @@ def attach_track_names(data, records):
     owners = {}
     for r in pitched:
         if "timing_candidates" in r:
-            track_id = uint(data, r["sequence_offset"] - 111, 4, len(data))
+            owner_delta = 106 if r.get("region_version") == 2 else 111
+            track_id = uint(data, r["sequence_offset"] - owner_delta, 4, len(data))
             if track_id in names:
                 r.update(track_id=track_id, track_name=names[track_id])
         owners.setdefault(r.get("track_name", r["name"]), set()).add(r.get("track_id"))
@@ -234,7 +239,7 @@ def attach_track_names(data, records):
 def decode(data):
     if not data.startswith(MAGIC):
         raise ValueError("Unsupported ProjectData signature at offset 0")
-    offsets = [match.start() for match in re.finditer(REGION, data)]
+    offsets = [match.start() for match in re.finditer(b"qeSM[\x02\x05]" + REGION[5:], data)]
     warnings = []
     records = []
     for start, limit in zip(offsets, offsets[1:] + [len(data)]):
