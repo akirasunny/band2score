@@ -41,7 +41,8 @@ def read_score(test, data):
                         marks.append((name, cursor, "key", int(x.findtext("key/fifths"))))
                 elif x.tag in ("direction","sound"):
                     sound = x.find("sound") if x.tag == "direction" else x
-                    marks.append((name,cursor,"tempo",int(sound.get("tempo"))))
+                    if sound is not None and sound.get("tempo") is not None:
+                        marks.append((name,cursor,"tempo",int(sound.get("tempo"))))
                 elif x.tag in ("forward","backup"):
                     cursor += int(x.findtext("duration"))*(1 if x.tag=="forward" else -1)
                 elif x.tag == "note":

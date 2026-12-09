@@ -33,6 +33,14 @@ def inspect_project(project):
             "metadata": metadata, **decoded}
 
 
+def boolean_value(value):
+    if value.lower() == "true":
+        return True
+    if value.lower() == "false":
+        return False
+    raise argparse.ArgumentTypeError("expected True or False")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
 
@@ -86,6 +94,9 @@ def main(argv=None):
     crop.add_argument("--trim-empty-leading",action="store_true")
     append.set_defaults(arranged=False, notation=False, timeline=True, normalized=False, measure=None,
                         staff_overrides=None, quantize=None, include_drums=True)
+    for command in (convert, append):
+        command.add_argument("--dynamics", dest="export_dynamics", type=boolean_value, default=True,
+                             metavar="{True,False}", help="write dynamics and hairpins in exported parts (default: True)")
     args = parser.parse_args(argv)
     converting = args.command == "convert"
     appending = args.command == "append-drums"
@@ -150,7 +161,8 @@ def main(argv=None):
                 if not drum_parts:
                     raise ValueError("No Drummer tracks to append")
                 data = append_parts(args.score,dict(parts=drum_parts,metadata=report["metadata"],tempo_directions=[],
-                                    ticks_per_quarter_candidate=report["ticks_per_quarter_candidate"],provenance=provenance))
+                                    ticks_per_quarter_candidate=report["ticks_per_quarter_candidate"],provenance=provenance),
+                                    include_dynamics=args.export_dynamics)
         if rhythmic_view:
             stage = "normalize"
             report = normalize(report, args.quantize or "1/16")
@@ -172,7 +184,7 @@ def main(argv=None):
         if converting:
             stage = "export_musicxml"
             report["provenance"] = provenance
-            data = serialize(report)
+            data = serialize(report, include_dynamics=args.export_dynamics)
         if converting or appending:
             stage = "write_output"
             args.output.parent.mkdir(parents=True, exist_ok=True)

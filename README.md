@@ -1,6 +1,6 @@
 # band2score: an open-source automated notation pipeline that transforms GarageBand projects into clean, human-readable MusicXML scores
 
-band2score is an open-source local Python CLI that converts GarageBand projects into editable MusicXML scores for MuseScore Studio. It supports end-to-end conversion of MIDI instrument tracks and cached Drummer performances from a `.band` package or `.band.zip` archive. The next step is dynamics analysis and support for writing musical dynamics into the score.
+band2score is an open-source local Python CLI that converts GarageBand projects into editable MusicXML scores for MuseScore Studio. It supports end-to-end conversion of MIDI instrument tracks and cached Drummer performances from a `.band` package or `.band.zip` archive. Verified track-volume automation exports as editable dynamics and crescendo or diminuendo hairpins.
 
 ## Convert a project
 
@@ -30,6 +30,12 @@ band2score convert "input/<.band-file-name>.band.zip"
 band2score convert "input/<.band-file-name>.band" --pitched-only --output "output/pitched-score.musicxml"
 ```
 
+Dynamics and hairpins are enabled by default. Pass `--dynamics=False` to omit both from a MusicXML export, for example:
+
+```sh
+band2score convert "input/<.band-file-name>.band" --dynamics=False --output "output/score-without-dynamics.musicxml"
+```
+
 Conversion accepts the same quantization, crop, metadata and staff options as the arranged view. The exporter reports written timing adjustments with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times.
 
 ### Choose a staff layout
@@ -48,7 +54,7 @@ band2score convert "input/<.band-file-name>.band" --staff-overrides "<staff-file
 band2score append-drums "input/<.band-file-name>.band" "output/pitched-score.musicxml" --output "output/score-with-drums.musicxml"
 ```
 
-Use the same crop and meter settings when appending. The base score must be uncompressed score-partwise MusicXML with matching measure numbers, meter and duration in every part. New exports carry a project hash and crop tick for an additional alignment check. For older files without those markers, ensure the files represent the same passage. Both commands write to a fresh destination. Drummer tracks lacking a usable cache produce an error; `--omit-unavailable-drums` explicitly permits skipping the affected tracks.
+On `append-drums`, `--dynamics=False` omits dynamics from the new percussion parts and preserves all markings in the base score. Use the same crop and meter settings when appending. The base score must be uncompressed score-partwise MusicXML with matching measure numbers, meter and duration in every part. New exports carry a project hash and crop tick for an additional alignment check. For older files without those markers, ensure the files represent the same passage. Both commands write to a fresh destination. Drummer tracks lacking a usable cache produce an error; `--omit-unavailable-drums` explicitly permits skipping the affected tracks.
 
 Use `--kit-map "<kit-file-name>.json"` to customize a track's display mapping. For example, `{"Drummer":{"33":{"name":"Custom hit","step":"F","octave":4,"notehead":"x"}}}` keeps MIDI note 33 and changes its printed mapping. Unmapped instruments retain their raw number and receive a diagnostic. Same-note hits that share a written position report the original source offsets. The timeline retains each original velocity and timing. Details are recorded locally in `prd/phases/phase-8b-percussion.md`.
 
@@ -102,7 +108,7 @@ The JSON includes the timeline, its crop offset, and `dynamics.tracks`. Each tra
 
 The interpreter combines overlapping pitched notes by source track ID and uses the existing percussion voices’ written hit durations. It evaluates the curve at each entrance and release, preserving changes inside sustained notes. It suppresses fluctuations smaller than 10 volume units and simplifies intermediate samples with a vertical error tolerance of 4. The seven levels run from ppp to ff with thresholds at 15, 35, 55, 75, 95 and 115. At a threshold the higher level applies.
 
-A significant transition lasting at least half the beat at its start can produce a hairpin. At 960 ticks per quarter this means 480 ticks in 4/4 and 720 ticks in 6/8, where the beat is a dotted quarter. An absent meter uses a quarter-note beat. Positions snap to sixteenths within the sounding interval. Short changes use a discrete mark, and automation during rests informs the next entrance. `--dynamics` is an inspection view; score engraving is scheduled for a later phase.
+A significant transition lasting at least half the beat at its start can produce a hairpin. At 960 ticks per quarter this means 480 ticks in 4/4 and 720 ticks in 6/8, where the beat is a dotted quarter. An absent meter uses a quarter-note beat. Positions snap to sixteenths within the sounding interval. Short changes use a discrete mark, and automation during rests informs the next entrance. Use `--dynamics` to inspect the decisions behind the exported markings.
 
 ## Inspect arranged dynamics
 
@@ -112,7 +118,7 @@ band2score inspect "input/M01 無可奈何_score.band" --arranged --include-drum
 
 Each part’s `dynamics_directions` array contains discrete levels and paired hairpin endpoints. Each direction identifies its source track and byte offsets, staff, placement, original project tick, cropped score tick, measure number and offset in ticks within that measure. Both endpoints of a hairpin carry the same `pair_id`, `start_tick` and `end_tick`. At a shared tick the order is stop, level, start. Measure filtering displays endpoints in the selected bars and retains their full pair identity. A shared barline belongs to the following measure, and the score’s closing barline belongs to the final measure.
 
-The arranger places a direction once below staff 1. On a grand staff this puts the marking between the staves. The placement was compared in MuseScore Studio on the Guzheng diminuendo in M01 measure 76. Single-staff parts use the same anchor after treble or bass overrides. Add `--include-drums` to see the percussion arrangement. The arranger follows each written hit back to its source owner and reports overlapping owners in `arrangement_diagnostics`. It omits conflicting spans and resumes the effective level when ownership becomes clear. Conversion and percussion append prepare this same part model for the MusicXML serialization phase.
+The arranger places a direction once below staff 1. On a grand staff this puts the marking between the staves. The placement was compared in MuseScore Studio on the Guzheng diminuendo in M01 measure 76. Single-staff parts use the same anchor after treble or bass overrides. Add `--include-drums` to see the percussion arrangement. The arranger follows each written hit back to its source owner and reports overlapping owners in `arrangement_diagnostics`. It omits conflicting spans and resumes the effective level when ownership becomes clear. Conversion writes these directions as native MusicXML dynamics and wedges. A hairpin can cross a barline or end at the closing barline. Percussion append uses the same writer for the new parts and preserves the existing score’s directions.
 
 ## Inspect normalized rhythms
 
