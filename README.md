@@ -10,6 +10,29 @@ band2score convert "input/<.band-file-name>.band"
 
 Replace `<.band-file-name>` with the project name without its extension. Conversion includes MIDI instrument tracks and cached Drummer performances by default. Projects without Drummer tracks export normally. Use `--pitched-only` to exclude Drummer tracks. The explicit `--include-drums` flag has the same effect as the default. By default, the converter creates `output/` and writes `output/<.band-file-name>.musicxml`. Choose a fresh filename with `--output` for subsequent exports.
 
+## How conversion works
+
+```mermaid
+flowchart TD
+    package["GarageBand .band package"] --> read
+    archive["ZIP containing a GarageBand project"] --> read
+    read["Select ProjectData and decode regions, notes, automation and metadata"] --> timeline
+    timeline["Place events on the project timeline<br/>--metadata-overrides · --start-measure or --trim-empty-leading"] --> rhythm
+    timeline --> drums
+    rhythm["Quantize pitched rhythms and arrange voices and staves<br/>--quantize · --staff-overrides"] --> write
+    drums["Prepare cached Drummer parts by default<br/>--pitched-only skips this branch<br/>--kit-map customizes percussion notation"] --> write
+    write["Write editable MusicXML with dynamics and hairpins<br/>--dynamics=False omits both"] --> score["output/project.musicxml or a fresh --output path"]
+    read -.-> failure
+    timeline -.-> failure
+    drums -.-> failure
+    rhythm -.-> failure
+    write -.-> failure
+    failure["Blocking error at any stage"] --> report["Exit with an error and print the JSON report path in logs/"]
+    report --> retry["Check the failing stage, adjust the input or flags, then retry"]
+```
+
+Timing adjustments and percussion diagnostics appear on stderr. When conversion stops, the error report identifies the failing stage. Use `band2score inspect project.band --timeline` to examine note placement and crop decisions. If unresolved playback prevents automatic trimming, supply a known `--start-measure`. If a Drummer track lacks a usable cache, `--omit-unavailable-drums` lets conversion skip that track. If the output already exists, choose a fresh `--output` path.
+
 ## GarageBand version recommendation
 
 Version 10.4.14 and later ones are recommended.
