@@ -1,10 +1,10 @@
 # Dynamics extraction and engraving acceptance
 
-All 86 tests passed, and technical verification passed for the five local GarageBand projects. The full M01 無可奈何 score contains 65 discrete levels and 34 hairpins. MuseScore Studio 4.7.5 imported all 65 as native dynamics and all 34 as native hairpins. The project owner reviewed the test outputs and approved them for release to dev.
+All 86 tests passed, and technical verification passed for the five local GarageBand projects. The full dynamics reference score contains 65 discrete levels and 34 hairpins. MuseScore Studio 4.7.5 imported all 65 as native dynamics and all 34 as native hairpins. The project owner reviewed the test outputs and approved them for release to dev.
 
-## M01 reconciliation
+## Dynamics reference reconciliation
 
-Compared the December 8 checkout based on `c735abc`, including the articulation correction described below, with both `fixtures/M01_dynamics_experiment.json` and the saved v3 dynamics MusicXML. Reading the legacy XML with the measure cursor and offsets reproduces the JSON’s direction type, order and position in all eight reference parts. Positions below use the original 960-tick quarter-note clock. Counts in the table are levels / hairpins.
+Compared the December 8 checkout based on `c735abc`, including the articulation correction described below, with both the saved dynamics experiment JSON and the saved v3 dynamics MusicXML. Reading the legacy XML with the measure cursor and offsets reproduces the JSON’s direction type, order and position in all eight reference parts. Positions below use the original 960-tick quarter-note clock. Counts in the table are levels / hairpins.
 
 | Reference part | Final part | Reference | Final | Passage and disposition |
 |---|---|---:|---:|---|
@@ -29,19 +29,19 @@ For each project and start measure below, exported with dynamics on and off and 
 
 | Project | Full score, levels / hairpins | Crop start | Crop, levels / hairpins |
 |---|---:|---:|---:|
-| M01 不繫舟 | 8 / 6 | 2 | 7 / 5 |
-| M01 無可奈何 | 65 / 34 | 55 | 35 / 13 |
-| M09 任平生 | 2 / 0 | 2 | 2 / 0 |
-| M11.5 三夢記 | 75 / 46 | 2 | 75 / 46 |
-| M12 名二子說 | 8 / 3 | 88 | 2 / 0 |
+| alignment fixture | 8 / 6 | 2 | 7 / 5 |
+| dynamics reference | 65 / 34 | 55 | 35 / 13 |
+| sparse dynamics fixture | 2 / 0 | 2 | 2 / 0 |
+| loop fixture | 75 / 46 | 2 | 75 / 46 |
+| five-key fixture | 8 / 3 | 88 | 2 / 0 |
 
-- **M12 key signatures.** Used the real package and `examples/m12-key-signatures.json`. Full-score key fifths are 0, −3, −1, +1 and +3 at ticks 0, 161280, 318720, 332160 and 336000 in every pitched part. Starting at m.88 records original tick 334080, carries G major (+1) into tick 0 and changes to A major (+3) at tick 1920 in the first exported bar.
+- **Five-key regression.** Used the five-key fixture and its measure-based key overrides. Full-score key fifths are 0, −3, −1, +1 and +3 at ticks 0, 161280, 318720, 332160 and 336000 in every pitched part. Starting at m.88 records original tick 334080, carries G major (+1) into tick 0 and changes to A major (+3) at tick 1920 in the first exported bar.
 - **No volume automation.** A self-contained one-note package with a playable region and opening meter exercises the CLI without local assets. Default, explicitly enabled and disabled exports are byte-identical. Each contains the pitched note and zero dynamics or wedges.
 - **Reproduction.** From the repository root, run `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests`. The source-project cases run when their local inputs are present. The synthetic no-automation and articulation cases run independently.
 
 ## MuseScore review
 
-The local review folder contains the [full M01 score](../output/dynamics-review/M01-full.musicxml) and [M01 starting at original m.55](../output/dynamics-review/M01-from-55.musicxml). Both were opened and saved as native MuseScore scores. The cropped score retained all 35 levels and 13 hairpins. A native edit and re-export of a level and a cross-bar hairpin were verified in Phase 5. The following observations are from visual inspection in 4.7.5.
+The local review folder contains the full dynamics reference score and its excerpt starting at original m.55. Both were opened and saved as native MuseScore scores. The cropped score retained all 35 levels and 13 hairpins. A native edit and re-export of a level and a cross-bar hairpin were verified in Phase 5. The following observations are from visual inspection in 4.7.5.
 
 | File in output/dynamics-review | Where to look in the score | Observation |
 |---|---|---|
