@@ -152,7 +152,7 @@ def percussion_parts(timeline, overrides, omit_unavailable=False):
                     if len(offsets)>1:
                         diagnostics.append(dict(track=name, reason="shared_written_hit", tick=tick,
                                                 midi_note=pitch, source_offsets=offsets))
-                    hands[int(pitch==36)][tick].append(dict(midi_note=pitch, **kit[pitch]))
+                    hands[int(pitch==36)][tick].append(dict(midi_note=pitch, source_offsets=offsets, **kit[pitch]))
             upper,lower = hands
             split = bool(upper and lower and upper.keys()!=lower.keys()
                          and not (triplets[name].keys() & (upper.keys() | lower.keys())))

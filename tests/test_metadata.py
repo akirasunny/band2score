@@ -58,10 +58,12 @@ class MetadataTests(unittest.TestCase):
             self.assertEqual(result["crop"]["original_start_tick"], 0)
 
     def test_auto_crop_with_unresolved_tracks_and_missing_meter(self):
-        r = report()
+        r = report([meter(0, 4)])
         r["records"].append(dict(offset=150, kind="drummer_candidate"))
+        result = apply_metadata(example([(2880, 3000)]), r, [], None, True)
+        self.assertEqual(result["crop"]["original_start_tick"], 0)
         with self.assertRaisesRegex(ValueError, "150"):
-            apply_metadata(example(), r, [], None, True)
+            apply_metadata(example([(4000, 4100)]), r, [], None, True)
         with self.assertRaisesRegex(ValueError, "meter override"):
             apply_metadata(example(), report(), [], 2, False)
         with self.assertRaisesRegex(ValueError, "off-bar"):

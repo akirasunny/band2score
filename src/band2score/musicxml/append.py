@@ -40,7 +40,7 @@ def verify_alignment(root, bars, quarter):
                 raise ValueError(f"Timing mismatch in part {part.get('id')} measure {bar['number']}")
 
 
-def append_parts(path, score):
+def append_parts(path, score, *, include_dynamics=True):
     data = path.read_bytes()
     try:
         root = ET.fromstring(data)
@@ -56,7 +56,7 @@ def append_parts(path, score):
     if names.intersection(score["parts"]):
         raise ValueError("A percussion part with this name already exists in the base score")
     used = {node.get("id") for node in root.iter() if "id" in node.attrib}
-    drums = minidom.parseString(serialize(score,used))
+    drums = minidom.parseString(serialize(score, used, include_dynamics=include_dynamics))
     document = minidom.parseString(data)
     listing = document.getElementsByTagName("part-list")[0]
     for tag,parent in (("score-part",listing),("part",document.documentElement)):

@@ -114,17 +114,17 @@ def apply_metadata(timeline, report, overrides, start_measure, auto_crop):
         return timeline
     if auto_crop:
         percussion = timeline.get("percussion", {})
+        first = min((e["onset_tick"] for e in (*timeline["events"], *percussion.get("events", []))), default=0)
+        number, cut = measure_boundary(metadata, timeline["ticks_per_quarter_candidate"], first_tick=first)
         resolved = {r["region_offset"] for r in percussion.get("regions", [])}
         blockers = [r["offset"] for r in report["records"] if r["kind"] == "drummer_candidate" and r["offset"] not in resolved]
         blockers.extend(d["region_offset"] for d in percussion.get("diagnostics", []) if "unplaced_offsets" in d)
         blockers.extend(d["region_offset"] for d in timeline["diagnostics"] if "unplaced_note_offsets" in d)
         # Unclassified records cannot establish silence.
         blockers.extend(r["offset"] for r in report["records"] if r["kind"] == "unsupported")
-        if blockers or report["warnings"]:
+        if cut > 0 and (blockers or report["warnings"]):
             raise ValueError(f"Cannot infer empty measures with unresolved playback (region offsets {blockers}, "
                              f"inspection warnings {report['warnings']}); use --start-measure")
-        first = min((e["onset_tick"] for e in (*timeline["events"], *percussion.get("events", []))), default=0)
-        number, cut = measure_boundary(metadata, timeline["ticks_per_quarter_candidate"], first_tick=first)
     else:
         number, cut = measure_boundary(metadata, timeline["ticks_per_quarter_candidate"], measure=start_measure)
     timeline["crop"] = dict(original_start_measure=number, original_start_tick=cut, automatic=auto_crop)

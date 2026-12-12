@@ -56,6 +56,18 @@ class DecoderTests(unittest.TestCase):
         data[87] = 16
         self.assertEqual(decode(data)["warnings"][0]["offset"], 95)
 
+    def test_sequence_search_stays_in_region_and_matches_references(self):
+        data = bytearray(sample()[:59])
+        decoy = bytearray(sample()[59:95])
+        decoy[10] = 2
+        data.extend(decoy)
+        data.extend(b"\0" * 600)
+        data.extend(sample()[59:])
+
+        record, = decode(data)["records"]
+        self.assertEqual(record["sequence_offset"], 695)
+        self.assertEqual(record["notes"][0]["pitch"], 61)
+
 
 class ProjectTests(unittest.TestCase):
     def setUp(self):

@@ -10,6 +10,8 @@ import zipfile
 
 from .error_report import error_message
 from .musicxml.append import append_parts
+from .normalization.directions import arrange_percussion_directions
+from .normalization.dynamics import interpret_dynamics
 from .normalization.percussion import percussion_parts
 from .musicxml.writer import serialize
 from .normalization.export import prepare_export
@@ -31,6 +33,14 @@ def inspect_project(project):
             "metadata": metadata, **decoded}
 
 
+def boolean_value(value):
+    if value.lower() == "true":
+        return True
+    if value.lower() == "false":
+        return False
+    raise argparse.ArgumentTypeError("expected True or False")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
 
@@ -45,15 +55,17 @@ def main(argv=None):
     inspect.add_argument("-o", "--output", type=Path, help="write JSON to a new file (default: stdout)")
     views = inspect.add_mutually_exclusive_group()
     views.add_argument("--arranged", action="store_true", help="emit pitched arrangement JSON")
+    inspect.add_argument("--include-drums", action="store_true", help="include percussion parts in --arranged")
     inspect.add_argument("--staff-overrides", type=Path, help="JSON object mapping tracks to treble, bass or grand")
     views.add_argument("--notation", action="store_true", help="emit single-voice notation JSON")
     inspect.add_argument("--measure", type=int, action="append", help="show a notation measure (repeatable)")
     views.add_argument("--normalized", action="store_true", help="emit normalized pitched rhythms")
     inspect.add_argument("--quantize", choices=("1/8", "1/16", "1/32"), help="preferred binary grid for --normalized")
+    views.add_argument("--dynamics", action="store_true", help="include interpreted dynamics in timeline JSON")
     views.add_argument("--timeline", action="store_true", help="emit reconstructed pitched-note timeline JSON")
     crop = inspect.add_mutually_exclusive_group()
-    crop.add_argument("--start-measure", type=int, help="one-based original measure at which to start")
-    crop.add_argument("--trim-empty-leading", action="store_true", help="crop complete empty leading measures")
+    crop.add_argument("--start-measure", type=int, help="start at this original measure (defaults to timeline output)")
+    crop.add_argument("--trim-empty-leading", action="store_true", help="crop complete empty leading measures (defaults to timeline output)")
     inspect.add_argument("--metadata-overrides", type=Path, help="JSON metadata overrides by tick, or by measure for keys")
     convert = commands.add_parser("convert", help="write a MusicXML score including available Drummer performances")
     convert.add_argument("project", type=Path)
@@ -82,10 +94,15 @@ def main(argv=None):
     crop.add_argument("--trim-empty-leading",action="store_true")
     append.set_defaults(arranged=False, notation=False, timeline=True, normalized=False, measure=None,
                         staff_overrides=None, quantize=None, include_drums=True)
+    for command in (convert, append):
+        command.add_argument("--dynamics", dest="export_dynamics", type=boolean_value, default=True,
+                             metavar="{True,False}", help="write dynamics and hairpins in exported parts (default: True)")
     args = parser.parse_args(argv)
     converting = args.command == "convert"
     appending = args.command == "append-drums"
     include_drums = getattr(args,"include_drums",False)
+    if args.command == "inspect" and include_drums and not args.arranged:
+        parser.error("--include-drums requires --arranged")
     if (getattr(args,"kit_map",None) or getattr(args,"omit_unavailable_drums",False)) and not include_drums:
         parser.error("Percussion options cannot be used with --pitched-only")
     if converting and args.output is None:
@@ -98,8 +115,10 @@ def main(argv=None):
     rhythmic_view = args.normalized or args.notation or args.arranged
     if args.quantize and not rhythmic_view:
         parser.error("--quantize requires --normalized, --notation or --arranged")
-    if not (args.timeline or rhythmic_view) and (args.start_measure is not None or args.trim_empty_leading or args.metadata_overrides):
-        parser.error("Metadata overrides and cropping require a timeline or notation view")
+    dynamics_view = getattr(args, "dynamics", False)
+    needs_timeline = dynamics_view or args.timeline or rhythmic_view or args.start_measure is not None or args.trim_empty_leading
+    if args.metadata_overrides and not needs_timeline:
+        parser.error("Metadata overrides require a timeline or notation view")
     stage = "inspect_project"
     details = dict(project=str(args.project), output=str(args.output) if args.output else None)
     try:
@@ -111,13 +130,16 @@ def main(argv=None):
             drums = sorted({r["name"] for r in report["records"] if r["kind"] == "drummer_candidate"})
             if drums:
                 print("Excluded Drummer tracks:", ", ".join(drums), file=sys.stderr)
-        if args.timeline or rhythmic_view:
+        if needs_timeline:
             stage = "build_timeline"
             overrides = []
             if args.metadata_overrides:
                 overrides = json.loads(args.metadata_overrides.read_text(encoding="utf-8"), parse_float=Decimal)
             report = build_timeline(report, overrides=overrides, start_measure=args.start_measure,
                                     auto_crop=args.trim_empty_leading)
+        if dynamics_view:
+            stage = "interpret_dynamics"
+            report["dynamics"] = interpret_dynamics(report)
         if converting:
             unresolved = [d for d in report["diagnostics"] if "unplaced_note_offsets" in d]
             if unresolved:
@@ -129,8 +151,9 @@ def main(argv=None):
                           "band2score-start-tick":(report.get("crop") or {}).get("original_start_tick",0)}
         if include_drums:
             stage = "percussion"
-            mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if args.kit_map else {}
-            drum_parts, extent, diagnostics = percussion_parts(report,mapping,args.omit_unavailable_drums)
+            mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if getattr(args, "kit_map", None) else {}
+            drum_parts, extent, diagnostics = percussion_parts(report, mapping, getattr(args, "omit_unavailable_drums", False))
+            drum_direction_issues = arrange_percussion_directions(report, drum_parts, args.measure)
             report["minimum_extent"] = extent
             for issue in diagnostics:
                 print("Percussion:",json.dumps(issue,ensure_ascii=False),file=sys.stderr)
@@ -138,7 +161,8 @@ def main(argv=None):
                 if not drum_parts:
                     raise ValueError("No Drummer tracks to append")
                 data = append_parts(args.score,dict(parts=drum_parts,metadata=report["metadata"],tempo_directions=[],
-                                    ticks_per_quarter_candidate=report["ticks_per_quarter_candidate"],provenance=provenance))
+                                    ticks_per_quarter_candidate=report["ticks_per_quarter_candidate"],provenance=provenance),
+                                    include_dynamics=args.export_dynamics)
         if rhythmic_view:
             stage = "normalize"
             report = normalize(report, args.quantize or "1/16")
@@ -146,19 +170,21 @@ def main(argv=None):
             stage = "arrange"
             layouts = json.loads(args.staff_overrides.read_text(encoding="utf-8")) if args.staff_overrides else {}
             report = arrange(report, layouts, args.measure)
+            if converting:
+                for issue in prepare_export(report):
+                    print("Export spelling:", json.dumps(issue), file=sys.stderr)
+            if include_drums:
+                if report["parts"].keys() & drum_parts.keys():
+                    raise ValueError("Ambiguous pitched and percussion part names")
+                report["parts"].update(drum_parts)
+                report["arrangement_diagnostics"].extend(drum_direction_issues)
         if args.notation:
             stage = "notation"
             report = notation(report, args.measure)
         if converting:
             stage = "export_musicxml"
-            for issue in prepare_export(report):
-                print("Export spelling:", json.dumps(issue), file=sys.stderr)
-            if include_drums:
-                if report["parts"].keys() & drum_parts.keys():
-                    raise ValueError("Ambiguous pitched and percussion part names")
-                report["parts"].update(drum_parts)
             report["provenance"] = provenance
-            data = serialize(report)
+            data = serialize(report, include_dynamics=args.export_dynamics)
         if converting or appending:
             stage = "write_output"
             args.output.parent.mkdir(parents=True, exist_ok=True)

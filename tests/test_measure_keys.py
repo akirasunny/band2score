@@ -55,6 +55,16 @@ class MeasureKeys(unittest.TestCase):
                 args = ["--metadata-overrides",str(config)] if config else []
                 main(["convert",str(PROJECT),"-o",str(path),*args])
                 outputs.append(path.read_bytes())
+            cropped = tmp/"measure-88.musicxml"
+            main(["convert", str(PROJECT), "--metadata-overrides", str(CONFIG), "--start-measure", "88",
+                  "-o", str(cropped)])
+            cropped_data = cropped.read_bytes()
+        crop_root = ET.fromstring(cropped_data)
+        self.assertEqual(crop_root.findtext(".//miscellaneous-field[@name='band2score-start-tick']"), "334080")
+        _, crop_marks = read_score(self, cropped_data)
+        for part in crop_root.findall("part-list/score-part/part-name"):
+            self.assertEqual([(t, v) for n, t, k, v in crop_marks if n == part.text and k == "key"],
+                             [(0, 1), (1920, 3)])
         self.assertEqual(outputs[0],outputs[1])
         notes,marks = read_score(self,outputs[0])
         original,old_marks = read_score(self,outputs[2])

@@ -1,3 +1,4 @@
+from collections import defaultdict
 from itertools import groupby
 import xml.etree.ElementTree as ET
 
@@ -51,6 +52,46 @@ def tempo(measure, event):
         element(direction, "sound", tempo=str(event["bpm"]))
     else:
         element(measure, "sound", tempo=str(event["bpm"]))
+
+
+def dynamics_xml(measure, event, offset):
+    direction = element(measure, "direction", placement=event["placement"])
+    marking = element(direction, "direction-type")
+    if event["kind"] == "dynamic":
+        element(element(marking, "dynamics"), event["level"])
+    else:
+        # The arrangement permits one active hairpin per part.
+        wedge = event["direction"] if event["kind"] == "start" else "stop"
+        element(marking, "wedge", type=wedge, number="1")
+    if offset:
+        element(direction, "offset", offset)
+    element(direction, "staff", event["staff"])
+
+
+def measure_dynamics(part, bars):
+    """Validate the arranged pairs before reusing wedge number 1 in each part."""
+    by_measure = defaultdict(list)
+    by_number = {bar["number"]: bar for bar in bars}
+    active = None
+    for event in part.get("dynamics_directions", []):
+        bar = by_number.get(event["measure"])
+        tick = event["tick"]
+        if (bar is None or tick != bar["start_tick"] + event["offset_ticks"]
+                or not bar["start_tick"] <= tick <= bar["end_tick"]
+                or (tick == bar["end_tick"] and bar is not bars[-1])):
+            raise ValueError(f"Dynamics direction outside its arranged measure at tick {tick}")
+        if event["kind"] == "start":
+            if active is not None:
+                raise ValueError(f"Overlapping hairpins at tick {tick}")
+            active = event
+        elif event["kind"] == "stop":
+            if active is None or active["pair_id"] != event["pair_id"] or tick <= active["tick"]:
+                raise ValueError(f"Invalid hairpin stop at tick {tick}")
+            active = None
+        by_measure[event["measure"]].append(event)
+    if active is not None:
+        raise ValueError(f"Missing stop for hairpin {active['pair_id']}")
+    return by_measure
 
 
 def symbol_xml(measure, s, voice, staff, pid):
@@ -111,7 +152,7 @@ def hidden_rest(symbol):
     return symbol["kind"] == "rest" and not symbol.get("visible", True)
 
 
-def serialize(score, used_ids=()):
+def serialize(score, used_ids=(), *, include_dynamics=True):
     root = ET.Element("score-partwise", version="4.0")
     if score.get("provenance"):
         misc = element(element(root,"identification"),"miscellaneous")
@@ -147,25 +188,32 @@ def serialize(score, used_ids=()):
             raise ValueError("No pitched measures to export")
         if any(e["tick"] < 0 or e["tick"] >= lanes[0][1][-1]["end_tick"] for e in events):
             raise ValueError("Metadata lies outside the exported measure range")
+        dynamics = measure_dynamics(part, lanes[0][1]) if include_dynamics else {}
         for idx,bar in enumerate(lanes[0][1]):
             lo, hi = bar["start_tick"], bar["end_tick"]
             measure = element(xml, "measure", number=str(bar["number"]))
             cursor = lo
             local = [e for e in events if lo <= e["tick"] < hi]
+            local.extend(dynamics.get(bar["number"], ()))
+            local.sort(key=lambda e: e["tick"])
             if idx == 0 and not any(e["tick"] == lo for e in local):
                 attributes(measure, [], staves, score["ticks_per_quarter_candidate"])
             for tick, group in groupby(local, key=lambda e:e["tick"]):
-                if tick > cursor:
-                    element(element(measure, "forward"), "duration", tick-cursor)
-                cursor = tick
                 group = list(group)
+                metadata = [e for e in group if e["kind"] in ("meter", "key", "tempo")]
+                if metadata and tick > cursor:
+                    element(element(measure, "forward"), "duration", tick-cursor)
+                    cursor = tick
                 divisions = score["ticks_per_quarter_candidate"] if idx == 0 and tick == lo else None
-                signatures = [e for e in group if e["kind"] != "tempo"]
+                signatures = [e for e in metadata if e["kind"] != "tempo"]
                 if signatures or divisions:
                     attributes(measure, signatures, staves, divisions)
                 for event in group:
                     if event["kind"] == "tempo":
                         tempo(measure, event)
+                    elif event["kind"] in ("dynamic", "start", "stop"):
+                        # This writer sets divisions to project ticks per quarter.
+                        dynamics_xml(measure, event, tick - cursor)
             for voice, (staff, bars) in enumerate(lanes,1):
                 symbols = bars[idx]["symbols"]
                 if all(hidden_rest(symbol) for symbol in symbols):
