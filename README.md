@@ -50,6 +50,16 @@ band2score convert --help
 
 To run the test suite in the same shell, use `python -m unittest discover -s tests -v`.
 
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/band2score/` | CLI, GarageBand parser, timeline reconstruction, notation and MusicXML export |
+| `examples/` | Sample configuration files |
+| `tests/` | Unit tests and end-to-end conversion regressions |
+| `prd/` | Product requirements and implementation plan |
+| `pyproject.toml` | Python package metadata and CLI entry point |
+
 ## Conversion options
 
 ```sh
@@ -97,7 +107,7 @@ Inspection writes JSON to stdout by default. The report includes source signatur
 
 In the default inspection JSON, select `records[]` with `kind == "automation"`. Each block retains its region and sequence IDs, payload offset, length and hex. Its `automation.cells` array follows file order. Recognized volume points expose the source offset, raw integer time and value, candidate project tick, normalized value, variant, parameter and flags. The enclosing report identifies the exact ProjectData by SHA-256. A unique instrument environment match supplies `track_id` and `track_name`; `instrument_region_offsets` links the block to pitched or Drummer records by full owner ID. The same track can own multiple blocks. Check `automation.diagnostics` for malformed framing, unsupported cells or unresolved ownership before using a block.
 
-The supported layout uses 16-byte cells starting at sequence +36. In the local M01 snapshot, cell fields appear four bytes later within a window starting at sequence +32, and the snapshot’s `sequence_id` matches the inspector’s `region_id`. To reconcile files from different saves, match those IDs and payload bytes before comparing absolute offsets.
+The supported layout uses 16-byte cells starting at sequence +36. In the dynamics reference snapshot, cell fields appear four bytes later within a window starting at sequence +32, and the snapshot’s `sequence_id` matches the inspector’s `region_id`. To reconcile files from different saves, match those IDs and payload bytes before comparing absolute offsets.
 
 | Bytes in a +36 cell | Observed interpretation |
 |---|---|
@@ -106,7 +116,7 @@ The supported layout uses 16-byte cells starting at sequence +36. In the local M
 | 8–11 | Unsigned little-endian value divided by 2²⁴. Other local projects contain fractional values above 127, up to 128 − 2⁻²⁴. Inspection retains that precision. |
 | 12–15 | The observed volume family has bytes 07 00 00 and final flags 00, 01, 40 or 41 (hex). Exact flag meanings remain open. |
 
-GarageBand’s saved `WindowImage.jpg` in M01 無可奈何 labels the Flute and Strings curves “Volume.” Using 960 ticks per quarter in 4/4, Flute reaches the floor just before bar 17 (decoded bar 16.75), and Strings dips and recovers around bar 42. The Flute opening point at file offset 731051 belongs to owner 124, region 32, sequence 158. It decodes to tick zero and value 34.217. These visual anchors corroborate ownership, timing and relative level. Absolute fader calibration and interpolation remain open. The observed parameter value also agrees with the MIDI controller assignment for channel volume. [MIDI Association controller table](https://midi.org/midi-1-0-control-change-messages)
+GarageBand’s saved `WindowImage.jpg` in the dynamics reference project labels the Flute and Strings curves “Volume.” Using 960 ticks per quarter in 4/4, Flute reaches the floor just before bar 17 (decoded bar 16.75), and Strings dips and recovers around bar 42. The Flute opening point at file offset 731051 belongs to owner 124, region 32, sequence 158. It decodes to tick zero and value 34.217. These visual anchors corroborate ownership, timing and relative level. Absolute fader calibration and interpolation remain open. The observed parameter value also agrees with the MIDI controller assignment for channel volume. [MIDI Association controller table](https://midi.org/midi-1-0-control-change-messages)
 
 ## Inspect a musical timeline
 
@@ -117,9 +127,9 @@ band2score inspect "input/<.band-file-name>.band" --timeline --output "output/ti
 
 The timeline records each pitched event's project onset and exclusive end in integer ticks. It retains the raw source tick, duration, candidate velocity, region and note offsets. The diagnostics identify clipped events, omitted notes and regions with unresolved playback fields. The same command accepts a ZIP. Local phase notes: `prd/phases/phase-2-timeline.md`.
 
-Track-volume curves appear in `automation.curves`, keyed by each entry’s numeric `track_id`. Each point has its original project position (`original_tick`), position in the current score (`tick`), value and source cell offsets. Offsets refer to bytes in the selected ProjectData. Region and sequence IDs identify the automation block. The samples use the project clock across trims and loops. In 三夢記, for example, the Guzheng curve crosses trimmed region 72 and looped region 80, and Piano samples continue into region 84’s final half-cycle.
+Track-volume curves appear in `automation.curves`, keyed by each entry’s numeric `track_id`. Each point has its original project position (`original_tick`), position in the current score (`tick`), value and source cell offsets. Offsets refer to bytes in the selected ProjectData. Region and sequence IDs identify the automation block. The samples use the project clock across trims and loops. In a project with looped regions, the Guzheng curve crosses trimmed region 72 and looped region 80, and Piano samples continue into region 84’s final half-cycle.
 
-With no explicit view, `inspect --start-measure` and `inspect --trim-empty-leading` select timeline JSON. With `--start-measure`, the timeline records `crop.original_start_measure` and `crop.original_start_tick`, including a zero offset for measure 1. Add that tick offset to any cropped point’s `tick` to recover its `original_tick`. On M01 無可奈何, `--start-measure 17` records 61,440 ticks. The meter map determines the offset in projects with meter changes. Automatic cropping uses the same offset for notes, percussion and automation.
+With no explicit view, `inspect --start-measure` and `inspect --trim-empty-leading` select timeline JSON. With `--start-measure`, the timeline records `crop.original_start_measure` and `crop.original_start_tick`, including a zero offset for measure 1. Add that tick offset to any cropped point’s `tick` to recover its `original_tick`. In 4/4 at 960 ticks per quarter, `--start-measure 17` records 61,440 ticks. The meter map determines the offset in projects with meter changes. Automatic cropping uses the same offset for notes, percussion and automation.
 
 An exact sample at the cut keeps its source offset. Between samples, the timeline uses linear interpolation and records both contributing offsets. After the final sample it holds the last level. These boundary rules follow the experimental curve model. Before the first sample, the curve begins at that sample’s own position. Conflicting values at the same tick yield a null value and a diagnostic. Unresolved owners, malformed blocks and competing blocks for one owner are reported under `automation.diagnostics`; their bytes remain available in raw inspection.
 
@@ -128,7 +138,7 @@ For recognized Drummer regions, raw inspection includes `cached_hits`. Timeline 
 ## Inspect interpreted dynamics
 
 ```sh
-band2score inspect "input/M01 無可奈何_score.band" --dynamics --start-measure 2 --output "output/M01_dynamics_measure_2.json"
+band2score inspect "input/<.band-file-name>.band" --dynamics --start-measure 2 --output "output/dynamics_measure_2.json"
 ```
 
 The JSON includes the timeline, its crop offset, and `dynamics.tracks`. Each track lists its sounding intervals, discrete levels and hairpins. A hairpin carries its direction and both endpoints. Event `tick` and `end_tick` use the current score clock; `original_tick` and `original_end_tick` use the project clock. The source offsets and unsnapped sample positions link decisions back to the automation curve. The `decisions` array explains simplification, silence, repeated levels, small changes and ambiguous samples.
@@ -140,12 +150,12 @@ A significant transition lasting at least half the beat at its start can produce
 ## Inspect arranged dynamics
 
 ```sh
-band2score inspect "input/M01 無可奈何_score.band" --arranged --include-drums --measure 76 --output "output/M01_arranged_measure_76.json"
+band2score inspect "input/<.band-file-name>.band" --arranged --include-drums --measure 76 --output "output/arranged_measure_76.json"
 ```
 
 Each part’s `dynamics_directions` array contains discrete levels and paired hairpin endpoints. Each direction identifies its source track and byte offsets, staff, placement, original project tick, cropped score tick, measure number and offset in ticks within that measure. Both endpoints of a hairpin carry the same `pair_id`, `start_tick` and `end_tick`. At a shared tick the order is stop, level, start. Measure filtering displays endpoints in the selected bars and retains their full pair identity. A shared barline belongs to the following measure, and the score’s closing barline belongs to the final measure.
 
-The arranger places a direction once below staff 1. On a grand staff this puts the marking between the staves. The placement was compared in MuseScore Studio on the Guzheng diminuendo in M01 measure 76. Single-staff parts use the same anchor after treble or bass overrides. Add `--include-drums` to see the percussion arrangement. The arranger follows each written hit back to its source owner and reports overlapping owners in `arrangement_diagnostics`. It omits conflicting spans and resumes the effective level when ownership becomes clear. Conversion writes these directions as native MusicXML dynamics and wedges. A hairpin can cross a barline or end at the closing barline. Percussion append uses the same writer for the new parts and preserves the existing score’s directions.
+The arranger places a direction once below staff 1. On a grand staff this puts the marking between the staves. The placement was compared in MuseScore Studio on the Guzheng diminuendo in measure 76 of the dynamics reference score. Single-staff parts use the same anchor after treble or bass overrides. Add `--include-drums` to see the percussion arrangement. The arranger follows each written hit back to its source owner and reports overlapping owners in `arrangement_diagnostics`. It omits conflicting spans and resumes the effective level when ownership becomes clear. Conversion writes these directions as native MusicXML dynamics and wedges. A hairpin can cross a barline or end at the closing barline. Percussion append uses the same writer for the new parts and preserves the existing score’s directions.
 
 ## Inspect normalized rhythms
 
@@ -203,16 +213,6 @@ Tempo entries accept fractional input and report the nearest whole BPM. For exam
 The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
 
 CLI argument and processing errors print a path to a timestamped JSON report in `logs/` under the current working directory. For unresolved pitched regions, the report includes track names, playback flags, source byte offsets and candidate timing fields.
-
-## Repository layout
-
-| Path | Contents |
-|---|---|
-| `src/band2score/` | CLI, GarageBand parser, timeline reconstruction, notation and MusicXML export |
-| `examples/` | Sample configuration files |
-| `tests/` | Unit tests and end-to-end conversion regressions |
-| `prd/` | Product requirements and implementation plan |
-| `pyproject.toml` | Python package metadata and CLI entry point |
 
 ## Acceptance
 
