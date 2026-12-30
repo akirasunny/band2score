@@ -1,10 +1,31 @@
-# band2score desktop GUI implementation plan
+# band2score local GUI implementation plan
 
 The first release lets a musician drop one GarageBand project, confirm where the score will go, and export editable MusicXML without opening a terminal or preparing JSON. Keep the interface English-only and local. Use the [README](../README.md) and [CLI](../src/band2score/cli.py) as the conversion contract.
 
+## Architecture
+
+Use **Next.js with TypeScript** for the interface and **Python** for the local backend. Target macOS first. The proposed first release opens a local browser tab from a Finder launcher. Keep the CLI install independent of GUI dependencies.
+
+| Component | Responsibility |
+| --- | --- |
+| `frontend/` | Next.js App Router, TypeScript and React client components for the form, drag and drop, editor feedback and job status. Build a [static export](https://nextjs.org/docs/app/guides/static-exports) with `output: 'export'`. Bundle fonts, icons and examples locally. |
+| `src/band2score/gui/` | Proposed FastAPI backend with Uvicorn. Serve the built frontend and `/api/` on the same loopback origin. Own native macOS dialogs, job state, temporary files and CLI invocation. Install backend dependencies through an optional Python `gui` extra. |
+| Existing CLI | Remain the authority for project decoding, musical validation, diagnostics and exclusive MusicXML writes. Run it in a child process and compare results with direct CLI runs. |
+
+Node.js is a development and build dependency. Keep request handling in Python so the installed app can run offline without a Next.js server. During development, proxy `/api/` to the local Python process. Test the static build as part of each phase.
+
+### Local file access and conversion
+
+1. **Launch.** Bind to `127.0.0.1` on an available port. Open the app when ready. Restrict API access to the launched session with a random token and validate the host and browser origin. Keep cross-origin access disabled. Provide a Quit action that stops the server and cleans up session data.
+2. **Select a project.** Browse invokes a native macOS picker through Python so Finder can select a `.band` package as one item or a `.band.zip` archive. Return a session-scoped project ID and display path. Keep the actual path in Python.
+3. **Drop a project.** A browser drop can supply files or [directory entries](https://developer.mozilla.org/en-US/docs/Web/API/DataTransferItem/webkitGetAsEntry). Stream an archive or the package's relative file tree to a private local staging directory. Reject absolute paths, traversal, duplicate entries and multiple roots. Bound file count and total bytes. Display the original name for drops. If the browser cannot enumerate a package, explain how to use Browse. Never send project data off-device.
+4. **Choose output.** Python suggests a destination from the original project name. **Change…** opens a native save dialog. Return a destination ID and display path. Accept only backend-issued IDs for local paths. A browser download alone would lose the agreed destination and collision checks.
+5. **Convert.** Submit project and destination IDs, typed options and optional JSON text to `POST /api/jobs`. Python validates the request and builds an argument list from supported options. Never accept arbitrary command arguments. Return a job ID and poll `GET /api/jobs/{id}` for state, diagnostics and result. Scope report and Finder actions to that job.
+6. **Clean up.** Keep staged inputs available for retry until project replacement or shutdown. Remove per-job configuration files after the worker exits. Preserve user projects, chosen exports and CLI error reports.
+
 ## Proposed first screen
 
-Keep the reference's single window, prominent drop target, collapsed advanced settings, full-width action and offline footer. Give the destination the space occupied by the reference's format selector. MusicXML is the only export format.
+Keep the reference's single-panel layout, prominent drop target, collapsed advanced settings, full-width action and offline footer. Give the destination the space occupied by the reference's format selector. MusicXML is the only export format.
 
 ```text
 ♫  band2score
@@ -27,7 +48,7 @@ Start at           [ Beginning of project ▾ ]
            Processed locally · No internet required
 ```
 
-Show the example destination only after selecting a project. Replace the drop prompt with the project name and a **Change project** action. Keep the full source and destination paths accessible. Disable conversion until the form is valid and explain any blocking issue beside its field.
+Show the example destination only after selecting a project. Replace the drop prompt with the project name and a **Change project** action. Show the full destination and the source path when available. Disable conversion until the form is valid and explain any blocking issue beside its field.
 
 The reference's tempo/key and readability checkboxes would imply independent switches the converter lacks. Explain that detected tempo, meter and key changes are applied automatically. Offer rhythm resolution and staff overrides for specific engraving choices. Keep leading measures by default so the first export matches a plain `band2score convert`.
 
@@ -35,7 +56,7 @@ The reference's tempo/key and readability checkboxes would imply independent swi
 
 | Placement | English control and default | Conversion behavior |
 | --- | --- | --- |
-| Main | **Save MusicXML to** · suggested filename | Strip `.band.zip` or `.band`, add `.musicxml` and pass the displayed absolute path via `--output`. Propose `~/Music/band2score/` for desktop launches so the user can predict the location regardless of working directory. |
+| Main | **Save MusicXML to** · suggested filename | Strip `.band.zip` or `.band`, add `.musicxml` and have Python pass the selected absolute path via `--output`. Propose `~/Music/band2score/` for desktop launches so the user can predict the location regardless of working directory. |
 | Main | **Start at** · Beginning of project | One choice among beginning (no flag), first occupied measure (`--trim-empty-leading`) and specific measure (`--start-measure N`). Show a required integer ≥ 1 only for the last choice. Count original project measures, including meter changes. |
 | Main | **Include Drummer tracks** · on | Default includes cached performances. Off sends `--pitched-only`. Disable and omit both percussion-only options while off. |
 | Main | **Export dynamics and hairpins** · on | Off sends `--dynamics=False`. Explain that markings depend on usable track-volume automation. |
@@ -58,7 +79,7 @@ Give each setting an expandable inline JSON editor with **Choose…**, **Reset**
 | --- | --- |
 | Untouched default, blank text, whitespace or the expected empty structure | Omit the flag and create no file. Compare parsed structures so formatting alone has no effect. |
 | Malformed JSON, `null` or the wrong top-level type | Block conversion and show an inline error. Include line and column for syntax errors and the expected type for shape errors. |
-| Non-empty array for metadata or non-empty object for either mapping | Write the editor text verbatim to a temporary UTF-8 JSON file and pass its absolute path to the CLI. |
+| Non-empty array for metadata or non-empty object for either mapping | Send the original text as a string. Python writes it verbatim to a temporary UTF-8 JSON file and passes its absolute path to the CLI. |
 
 Skip validation and file creation for a disabled kit map. Preserve decimal precision by avoiding JSON reserialization. Keep temporary files until the worker exits, then remove them on success or failure. Also clean up if the worker fails to launch. Leave musical validation to [metadata](../src/band2score/timeline/metadata.py), [arrangement](../src/band2score/normalization/arrangement.py) and [percussion](../src/band2score/normalization/percussion.py).
 
@@ -85,33 +106,38 @@ Skip validation and file creation for a disabled kit map. Preserve decimal preci
 
 **Exit check passed.** The full suite passed with 19 fixture-dependent skips. On both `M01_TBD.band` and `M08_TBD.band`, exports with all three empty configurations matched the default exports byte for byte and included cached Drummer hits.
 
-### 1. Prove the desktop conversion path
+### 1. Prove the Next.js and Python conversion path
 
-Target macOS first. Prototype PySide6 as an optional GUI dependency for native file dialogs, drag and drop and asynchronous process handling. Keep the current Python 3.11+ CLI install independent. Add a separate GUI entry point and a testable function that turns form state into an argument list.
+Build one page with Browse, drop, the suggested destination, Change and Convert. Add a local Python launcher and implement the selection and job flow above for default conversions. Keep this phase focused on proving file access and conversion. Defer additional controls and styling to Phase 2.
 
-Run the installed interpreter with `-m band2score.cli convert` in a child process without a shell. Set a writable per-user working directory outside the source package for the CLI's relative `logs/` folder. Pass absolute paths for every file. Capture stdout, stderr and exit status separately. Keep conversion logic and exclusive file creation in the CLI.
+Run the installed interpreter with `-m band2score.cli convert` without a shell. Use a writable per-user working directory outside the source package for the CLI's relative `logs/` folder. Pass absolute paths. Capture stdout, stderr and exit status separately. Keep the API responsive while the job runs.
 
-**Exit check.** Select a real Finder package as one item and an archive through both Browse and drop. Verify spaces and non-ASCII paths. Compare each output byte for byte with its direct CLI equivalent at a fresh destination. Verify that CLI-only installs still run without the toolkit.
+**Exit checks**
 
-### 2. Ship the basic conversion window
+- On macOS, select a real package and archive through both Browse and drop. Test spaces and non-ASCII names. Record browser support for package drops and verify the Browse fallback where necessary.
+- Compare all successful exports byte for byte with direct CLI runs at fresh destinations. Confirm the displayed destination matches the written file and staged inputs are removed on shutdown.
+- Test argument generation, invalid session IDs, unsafe drop paths, worker failure and status polling. Check that an unrelated browser origin cannot start a job.
+- Launch the static build offline without Node.js. Verify a separate CLI-only installation works without frontend assets or backend dependencies.
+
+### 2. Complete the conversion form
 
 Build the main controls and both non-JSON advanced settings. Accept one project at a time. Reject unsupported drops, destinations inside the resolved source package and existing files. Offer a fresh numbered filename on collision and let the user confirm it. Keep the CLI's final exclusive write check for files created after validation.
 
-Run one job at a time. Freeze inputs while running, show indeterminate progress and keep the window responsive. On success, offer **Reveal in Finder** and expandable diagnostics for timing adjustments, exclusions and percussion warnings. On failure, retain the form, show the error and offer **Show report** when the CLI supplies a path. Resolve relative paths against the child working directory. Preserve raw output if no report is available.
+Run one job at a time. Freeze inputs while running, show indeterminate progress and keep the window responsive. On success, offer **Reveal in Finder** and expandable diagnostics for timing adjustments, exclusions and percussion warnings. On failure, retain the form, show the error and offer **Show report** when the CLI supplies a path. Resolve relative report paths in Python against the child working directory. Preserve raw output if no report is available.
 
 **Exit check.** Exercise all start modes, three grids, dynamics off, pitched-only and an unavailable cache. Verify that failed automatic trimming suggests a specific measure, missing caches require an explicit skip decision, and a late filename collision leaves the existing file untouched. Retry successfully without reselecting the source.
 
 ### 3. Add inline JSON editors and file import
 
-Implement the three editors and validation above. Expand the affected section on errors. Show which settings will be applied before conversion, especially when a kit map is disabled by pitched-only mode.
+Implement the three editors in TypeScript. Validate syntax and container type in the browser and repeat these checks in Python before creating temporary files. Keep the original editor strings through the API to preserve fractional values. Expand the affected section on errors. Show which settings will be applied before conversion, especially when a kit map is disabled by pitched-only mode.
 
 **Exit check.** Compare typed and imported configurations with direct CLI exports individually and together. Cover a meter override followed by a crop, a fractional-measure key, a grand staff and a custom hit. Verify omitted flags for blank, reset and disabled settings. Test unreadable imports, malformed JSON, `null`, wrong shapes, unknown tracks and inline corrections on retry. Confirm that imports remain unchanged on disk, temporary files are cleaned up and changing projects clears previous overrides.
 
 ### 4. Verify and distribute the first release
 
-Test keyboard-only operation, focus order, readable errors, long filenames and a small window with Advanced expanded. Document installation and launch alongside the CLI. For a standalone macOS build, provide a packaged worker entry point and test it from Finder without a development environment. A bundled executable cannot be assumed to support Python's `-m` invocation.
+Test keyboard-only operation, focus order, readable errors, long filenames and narrow browser windows with Advanced expanded. Package the static export, Python backend, native dialog support and conversion worker together. Test launch and quit from Finder without a development environment. Provide a packaged worker entry point since a bundled executable may not support Python's `-m` invocation. Document installation, launch, browser support, local data handling and troubleshooting alongside the CLI.
 
-**Exit check.** Run `python -m unittest discover -s tests -v` with the new argument and state tests. Repeat the package and archive comparisons offline from the distributed app. Open representative exports in MuseScore Studio and check part inclusion, measure starts, staff layout, dynamics and editability. Verify that repeat exports to fresh paths are identical and that source packages remain unchanged.
+**Exit check.** Run `python -m unittest discover -s tests -v` for the CLI and backend. From `frontend/`, run the planned `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` scripts. Exercise the packaged app offline, including retry, session cleanup and package/archive comparisons. Open representative exports in MuseScore Studio and check part inclusion, measure starts, staff layout, dynamics and editability. Verify repeat exports to fresh paths are identical and source packages remain unchanged.
 
 ## Follow-up workflows
 
