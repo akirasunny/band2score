@@ -119,6 +119,10 @@ Run the installed interpreter with `-m band2score.cli convert` without a shell. 
 - Test argument generation, invalid session IDs, unsafe drop paths, worker failure and status polling. Check that an unrelated browser origin cannot start a job.
 - Launch the static build offline without Node.js. Verify a separate CLI-only installation works without frontend assets or backend dependencies.
 
+**Phase 1 verification.** The [source checkout launcher](../README.md#local-gui-prototype-for-macos) serves the static build directly. Headless Chrome dropped local copies of `M01_ANOR.band` and its archive with spaces and Unicode names. With external browser requests blocked and Node.js absent from the launcher's PATH, both exports matched the CLI-only installation byte for byte. Quit stopped the service. [API tests](../tests/test_gui.py) exercise picker results, staging, invalid requests and failed conversions.
+
+**Remaining manual check.** The native picker script compiled, and automated tests substituted picker responses. On macOS, use Browse to select the package as a single Finder item and then the archive. Check Cancel, choose a fresh destination with Change, and compare each export with the CLI. A Finder launcher remains part of Phase 4.
+
 ### 2. Complete the conversion form
 
 Build the main controls and both non-JSON advanced settings. Accept one project at a time. Reject unsupported drops, destinations inside the resolved source package and existing files. Offer a fresh numbered filename on collision and let the user confirm it. Keep the CLI's final exclusive write check for files created after validation.

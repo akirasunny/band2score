@@ -1,0 +1,43 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 24px 14px; min-height: 100svh; display: grid; place-items: center;
+  background: #f6f7fb; color: #191e32; font: 15px/1.45 -apple-system, system-ui, sans-serif;
+}
+main {
+  width: min(640px, 100%); min-width: 0; padding: clamp(18px, 5vw, 32px);
+  border: 1px solid #e1e4ec; background: white; border-radius: 22px;
+  box-shadow: 0 12px 45px #2636690a;
+}
+header, button, footer, .output, .done, .logo { display: flex; align-items: center; gap: 8px; }
+header { margin-bottom: 26px; gap: 13px; }
+.logo { background: #465de7; color: white; border-radius: 13px; padding: 11px; }
+h1, h2, p { margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: 23px; letter-spacing: -.8px; line-height: 1.25; }
+h2 { font-size: 19px; letter-spacing: -.4px; margin: 10px 0 4px; }
+p, footer { font-size: 14px; color: #61697c; }
+button {
+  cursor: pointer; border: 1px solid #d6dbe7; border-radius: 9px; background: white;
+  padding: 9px 14px; font: inherit; font-size: 14px; font-weight: 550; color: #293147;
+  justify-content: center;
+}
+button:hover:enabled { background: #eff2ff; }
+button:disabled { opacity: .58; cursor: default; }
+.quit { margin-left: auto; padding: 8px; border: 0; color: #61697c; }
+.drop {
+  border: 1.5px dashed #9da9dd; border-radius: 15px; padding: 32px 12px;
+  text-align: center; background: #f8f9ff;
+}
+.drop.active { background: #e8edff; border-color: #4158df; }
+.drop.active > * { pointer-events: none; }
+.drop > svg, .drop button { color: #4158df; }
+.drop button { margin: 18px auto 0; }
+.output { justify-content: space-between; margin: 25px 0; }
+.output div { min-width: 0; }
+.output p { margin-top: 4px; }
+.convert { width: 100%; border: 0; padding: 15px; background: #4158df; color: white; font-size: 16px; }
+.convert:hover:enabled { background: #3349ca; }
+footer { margin-top: 17px; justify-content: center; font-size: 13px; }
+.done { color: #13734a; margin-bottom: 15px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; color: #a52d32; }
+details { margin-bottom: 15px; }
+details pre { color: #414b60; }

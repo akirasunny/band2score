@@ -50,11 +50,31 @@ band2score convert --help
 
 To run the test suite in the same shell, use `python -m unittest discover -s tests -v`.
 
+## Local GUI prototype for macOS
+
+The [Phase 1 interface](prd/gui-implementation-plan.md) converts one project with the CLI defaults. From the repository root, activate the virtual environment above and build the frontend once with Node.js 24 and npm.
+
+```sh
+python3 -m pip install -e '.[gui]'
+npm --prefix frontend ci
+npm --prefix frontend run build
+band2score-gui
+```
+
+The launcher opens a private session in your browser. Use `band2score-gui --no-browser` to print the session URL instead. Keep the URL private. After the build, Python serves the app offline without a Node.js server.
+
+Choose **Browse…** or drop a `.band` package or `.band.zip` archive. Drops create a temporary local copy. Use Browse for projects over 2,048 files, requests over 512 MiB or browsers that cannot read package directories. Check the proposed path under `~/Music/band2score/` and use **Change…** to select a fresh destination. Existing files are never overwritten.
+
+Use **Quit** or press Ctrl-C in the launching terminal to stop the server and remove staged files. Closing the tab alone leaves the server running. CLI error reports for GUI jobs are under `~/Library/Application Support/band2score/logs/`.
+
+For GUI tests, install `python -m pip install -e '.[gui,gui-test]'` and run the same unittest command above. Rebuild after frontend edits. Run `npm --prefix frontend run typecheck` and `npm --prefix frontend run lint` to check the TypeScript sources.
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `src/band2score/` | CLI, GarageBand parser, timeline reconstruction, notation and MusicXML export |
+| `frontend/` | Next.js and TypeScript interface served by `src/band2score/gui/` |
 | `examples/` | Sample configuration files |
 | `tests/` | Unit tests and end-to-end conversion regressions |
 | `prd/` | Product requirements and implementation plan |
