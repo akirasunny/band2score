@@ -147,6 +147,25 @@ Test keyboard-only operation, focus order, readable errors, long filenames and n
 
 **Exit check.** Run `python -m unittest discover -s tests -v` for the CLI and backend. From `frontend/`, run the planned `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` scripts. Exercise the packaged app offline, including retry, session cleanup and package/archive comparisons. Open representative exports in MuseScore Studio and check part inclusion, measure starts, staff layout, dynamics and editability. Verify repeat exports to fresh paths are identical and source packages remain unchanged.
 
+### Phase 4 local acceptance
+
+The [macOS build](../README.md#build-and-verify-the-macos-archive) produces an ad-hoc signed ZIP for the build architecture. Version 0.1.0 was tested on Intel macOS. Developer ID signing, notarization, native Apple Silicon and Safari remain unverified.
+
+- **Packaged app.** macOS Launch Services opened the extracted app with `--no-browser` and a system-only PATH. Headless Chrome with external requests blocked exercised keyboard focus, invalid JSON correction, a 320-pixel viewport, a long Unicode filename, unknown-track failure, report display, retry, package and archive drops, Quit and staging cleanup. Default browser handoff remains a manual check.
+- **Conversion.** Seven non-empty packages and the M01 archive each matched the checkout CLI byte for byte on both runs. Both empty projects reported no pitched parts. Source hashes and symlink targets stayed unchanged. A measure-2 crop with a grand staff override matched the CLI and a repeat write to the occupied path failed safely.
+- **MuseScore Studio.** Imported the M01 pitched score, M01 with percussion, its cropped variant and M11.5 into native MSCZ files. Part names, staff and measure counts, notes, dynamics and hairpin counts matched the exports. The cropped M01 score retained nine parts and eleven staves while going from 87 to 86 measures. The flute entrance in measure 2 moved to measure 1. The M01 pitched piano part has high ledger lines under automatic staff selection. Review the clef or use a staff override for that passage.
+
+**Fixture coverage.** Temporary aliases in an isolated test tree enabled the 19 legacy tests skipped by the normal checkout. All 102 Python tests passed with these names. No original projects were renamed.
+
+| Current input | Legacy name |
+| --- | --- |
+| `M01_TBD.band` | `M01 無可奈何_score.band` |
+| `M01_ANOR.band` | `M01 不繫舟_score.band` |
+| `M11.5_TBD.band` | `M11.5 三夢記_score.band` |
+| `M12_ANOR.band` | `M12 名二子說_score.band` |
+
+Optional additional coverage would come from a project saved with an unavailable Drummer cache, one with unresolved playback that blocks automatic trimming, and a project with a source meter or key change and a known reference position. Current tests use modified copies, synthetic events or overrides for these cases.
+
 ## Follow-up workflows
 
 Prioritize a track-based staff editor if users struggle to discover names. Populate it from `inspect --arranged` and generate the same override mapping for the current job. Keep raw inspection and detailed timing analysis in the CLI initially.

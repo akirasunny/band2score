@@ -81,6 +81,14 @@ class SessionTests(unittest.TestCase):
         body = dict(ids, options={"configs": {"other": "{}"}})
         self.assertEqual(self.client.post("/api/jobs", json=body).status_code, 422)
 
+    def test_frozen_worker_command(self):
+        """Bundled conversions re-enter the app with the same CLI arguments."""
+        paths = self.root / "A song.band", self.root / "My score.musicxml"
+        options = Options(start=2, drums=False, dynamics=False)
+        source = conversion_args(*paths, options)
+        with patch.object(sys, "frozen", True, create=True):
+            self.assertEqual(conversion_args(*paths, options), [sys.executable, "--worker", *source[3:]])
+
     def test_configuration_lifetime(self):
         """Pass exact UTF-8 content and clean up even if process creation fails."""
         selected = self.client.post("/api/drop", files={"song.band.zip": ("x", b"x")}).json()

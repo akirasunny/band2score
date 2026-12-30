@@ -72,6 +72,7 @@ export default function Converter() {
 
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
+    const trigger = document.activeElement;
     setBusy(label);
     setError("");
     try {
@@ -81,6 +82,13 @@ export default function Converter() {
       else setError(e instanceof Error ? e.message : "Unable to complete the operation.");
     } finally {
       setBusy("");
+      // Disabling a button during a dialog or conversion can lose the keyboard position.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body && trigger instanceof HTMLButtonElement) {
+          if (trigger.disabled) document.querySelector<HTMLButtonElement>(".collision button")?.focus();
+          else trigger.focus({ preventScroll: true });
+        }
+      });
     }
   }
 

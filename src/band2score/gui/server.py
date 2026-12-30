@@ -52,9 +52,10 @@ class Conversion(BaseModel):
 
 
 def conversion_args(project: Path, destination: Path, options: Options | None = None) -> list[str]:
-    """Construct a shell-free conversion command for the active Python environment."""
+    """Use the bundled worker in the app and the Python module in a checkout."""
     options = options or Options()
-    args = [sys.executable, "-m", "band2score.cli", "convert", str(project.absolute()),
+    entry = ["--worker"] if getattr(sys, "frozen", False) else ["-m", "band2score.cli"]
+    args = [sys.executable, *entry, "convert", str(project.absolute()),
             "--output", str(destination.absolute())]
     if options.start == "auto":
         args.append("--trim-empty-leading")
@@ -107,7 +108,7 @@ def _report(work, stderr, command):
         if path.resolve().parent != work.resolve() / "logs" or path.is_symlink():
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("argv") == command[3:]:
+        if isinstance(data, dict) and data.get("argv") == command[command.index("convert"):]:
             return data
     except (OSError, ValueError):
         return None

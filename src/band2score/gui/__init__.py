@@ -5,6 +5,7 @@ import asyncio
 from pathlib import Path
 import secrets
 import socket
+import sys
 import webbrowser
 
 
@@ -19,7 +20,10 @@ def main():
     except ModuleNotFoundError as error:
         parser.error(f"Missing {error.name}. Install the GUI with pip install -e '.[gui]'")
 
-    assets = Path(__file__).resolve().parents[3] / "frontend" / "out"
+    if getattr(sys, "frozen", False):
+        assets = Path(sys._MEIPASS) / "frontend"
+    else:
+        assets = Path(__file__).resolve().parents[3] / "frontend" / "out"
     if not (assets / "index.html").is_file():
         parser.error("Build the frontend first with npm ci and npm run build in frontend/")
     with socket.socket() as listener:

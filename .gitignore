@@ -35,3 +35,6 @@ frontend/.next/
 frontend/out/
 frontend/*.tsbuildinfo
 frontend/next-env.d.ts
+
+# Local macOS release artifacts
+/dist/

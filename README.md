@@ -50,7 +50,15 @@ band2score convert --help
 
 To run the test suite in the same shell, use `python -m unittest discover -s tests -v`.
 
-## Local GUI prototype for macOS
+## Local GUI for macOS
+
+### Launch from Finder
+
+Unzip the locally built `dist/band2score-macOS-<architecture>.zip`, move **band2score.app** to Applications and double-click it. The app includes Python, the conversion worker and the built interface. Only a browser is needed at runtime. Choose **Quit** in the tab to stop the app.
+
+The archive targets the architecture of the build machine. The current local build was tested on Intel macOS with Chrome. Safari and native Apple Silicon builds still need verification. The app uses an ad-hoc signature for local use. Public distribution requires separate Developer ID signing and notarization. If macOS blocks a downloaded copy, build locally from the checkout.
+
+### Run from a checkout
 
 The [local interface](prd/gui-implementation-plan.md) converts one project at a time. From the repository root, activate the virtual environment above and build the frontend once with Node.js 24 and npm.
 
@@ -61,7 +69,9 @@ npm --prefix frontend run build
 band2score-gui
 ```
 
-The launcher opens a private session in your browser. Use `band2score-gui --no-browser` to print the session URL instead. Keep the URL private. After the build, Python serves the app offline without a Node.js server.
+### Conversion and troubleshooting
+
+The launcher opens a private session in your browser. The server listens on a temporary port on `127.0.0.1`. Projects, settings, exports and reports stay on your Mac. If the tab fails to open, run `band2score-gui --no-browser` from the checkout or `/Applications/band2score.app/Contents/MacOS/band2score --no-browser` from Terminal and copy the full URL, including the fragment. Keep it private. If a session has expired, launch again and use the new URL.
 
 Choose **Browse…** or drop a `.band` package or `.band.zip` archive. Drops create a temporary local copy. Use Browse for projects over 2,048 files, requests over 512 MiB or browsers that cannot read package directories. Check the proposed path under `~/Music/band2score/` and use **Change…** to select a fresh destination. Existing files are never overwritten.
 
@@ -76,6 +86,19 @@ If the destination exists, confirm the suggested numbered filename or choose a n
 Use **Quit** or press Ctrl-C in the launching terminal to stop the server and remove staged files. Closing the tab alone leaves the server running. CLI error reports for GUI jobs are under `~/Library/Application Support/band2score/logs/`.
 
 For GUI tests, install `python -m pip install -e '.[gui,gui-test]'` and run the same unittest command above. Rebuild after frontend edits. Run `npm --prefix frontend test`, `npm --prefix frontend run typecheck` and `npm --prefix frontend run lint` to check the TypeScript sources.
+
+### Build and verify the macOS archive
+
+With the virtual environment active on macOS, install the Xcode command line tools and Node.js 24, then run these commands from the repository root.
+
+```sh
+python -m pip install -e '.[gui,macos-build]'
+npm --prefix frontend ci
+python scripts/build_macos.py
+python scripts/verify_macos.py
+```
+
+The build regenerates the static frontend, creates the Finder icon and app, verifies its signature and writes the ZIP to `dist/`. The verification script needs local projects in `input/`. It extracts the archive into a temporary folder, checks its signature and version, then compares two packaged conversions per input with the CLI. It expects `empty.band` and `empty_w_vocal.band` to fail with no pitched parts. Source hashes and symlink targets are checked again at the end. See the [GUI release checks](prd/gui-implementation-plan.md#4-verify-and-distribute-the-first-release) for fixture coverage.
 
 ## Repository layout
 
