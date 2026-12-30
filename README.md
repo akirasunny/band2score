@@ -67,11 +67,15 @@ Choose **Browse…** or drop a `.band` package or `.band.zip` archive. Drops cre
 
 **Start at** keeps the beginning by default. Choose **First occupied measure** to trim empty bars or **Specific measure** to enter an original measure number starting at 1. Drummer tracks and dynamics are enabled by default. **Advanced settings** lets you change the pitched rhythm grid or explicitly skip entire Drummer tracks with unavailable caches.
 
+Under **Advanced settings → JSON overrides**, expand **Tempo, meter and key**, **Staff layouts** or **Drummer kit map**. Type JSON directly or use **Choose…** to import a UTF-8 file. **Show example** displays a sample without changing the editor. Use track names from your project. **Reset** clears that override. Blank editors, empty metadata arrays and empty mappings have no effect. Turning off Drummer tracks also disables the kit map.
+
+Conversion uses the visible text, including edits made after import. The app leaves the original files untouched and removes temporary JSON files when the worker exits. The complete conversion settings request can be up to 1 MiB. Changing projects clears all overrides.
+
 If the destination exists, confirm the suggested numbered filename or choose a new path, then convert again. After export, use **Reveal in Finder** and expand **Conversion details** to review any warnings. If conversion fails, **Show report** displays the CLI report when available. Adjust settings and retry without reselecting the project.
 
 Use **Quit** or press Ctrl-C in the launching terminal to stop the server and remove staged files. Closing the tab alone leaves the server running. CLI error reports for GUI jobs are under `~/Library/Application Support/band2score/logs/`.
 
-For GUI tests, install `python -m pip install -e '.[gui,gui-test]'` and run the same unittest command above. Rebuild after frontend edits. Run `npm --prefix frontend run typecheck` and `npm --prefix frontend run lint` to check the TypeScript sources.
+For GUI tests, install `python -m pip install -e '.[gui,gui-test]'` and run the same unittest command above. Rebuild after frontend edits. Run `npm --prefix frontend test`, `npm --prefix frontend run typecheck` and `npm --prefix frontend run lint` to check the TypeScript sources.
 
 ## Repository layout
 

@@ -69,6 +69,76 @@ class SessionTests(unittest.TestCase):
             body = dict(project="x", destination="y", options=invalid)
             self.assertEqual(self.client.post("/api/jobs", json=body).status_code, 422)
 
+    def test_configuration_validation(self):
+        """Reject malformed text and wrong shapes before launching a worker."""
+        selected = self.client.post("/api/drop", files={"song.band.zip": ("x", b"x")}).json()
+        ids = {key: selected[key] for key in ("project", "destination")}
+        for key in ("metadata", "staff", "kit"):
+            for text in ("null", "{", "[NaN]", "{}" if key == "metadata" else "[]"):
+                with self.subTest(key=key, text=text):
+                    body = dict(ids, options={"configs": {key: text}})
+                    self.assertEqual(self.client.post("/api/jobs", json=body).status_code, 422)
+        body = dict(ids, options={"configs": {"other": "{}"}})
+        self.assertEqual(self.client.post("/api/jobs", json=body).status_code, 422)
+
+    def test_configuration_lifetime(self):
+        """Pass exact UTF-8 content and clean up even if process creation fails."""
+        selected = self.client.post("/api/drop", files={"song.band.zip": ("x", b"x")}).json()
+        metadata = ' ' * 5000 + '[{"kind":"tempo","tick":0,"bpm":67.1234567890123456789}]'
+        staff = '{"鋼琴": "grand"}'
+        paths = []
+
+        async def capture(*command, **kwargs):
+            for flag, text in (("--metadata-overrides", metadata), ("--staff-overrides", staff)):
+                path = Path(command[command.index(flag) + 1])
+                paths.append(path)
+                self.assertTrue(path.is_absolute())
+                self.assertEqual(path.read_bytes(), text.encode())
+            self.assertNotIn("--kit-map", command)
+            raise OSError("Launch failed")
+
+        with patch("band2score.gui.server.asyncio.create_subprocess_exec", side_effect=capture):
+            result = self._run(selected, drums=False, configs=dict(metadata=metadata, staff=staff, kit="{"))
+        self.assertEqual(result["stderr"], "Launch failed")
+        self.assertEqual(len(paths), 2)
+        for path in paths:
+            self.assertFalse(path.parent.exists())
+        failed = self._run(selected, configs=dict(metadata="[ ]", staff=" ", kit="{ }"))
+        self.assertFalse(set(failed["report"]["argv"]) & {"--staff-overrides", "--kit-map", "--metadata-overrides"})
+
+    @unittest.skipUnless((INPUT / "M01_TBD.band").exists(), "local Drummer project unavailable")
+    def test_configured_retry(self):
+        """Compare three combined overrides with the CLI after correcting a track name."""
+        source = INPUT / "M01_TBD.band"
+        with patch("band2score.gui.server._choose", return_value=source):
+            selected = self.client.post("/api/browse").json()
+        failed = self._run(selected, configs=dict(staff='{"Unknown":"grand"}'))
+        self.assertEqual(failed["report"]["stage"], "arrange")
+        args = failed["report"]["argv"]
+        self.assertFalse(Path(args[args.index("--staff-overrides") + 1]).exists())
+        configs = dict(
+            metadata='[{"kind":"meter","tick":0,"beats":4,"beat_type":4},'
+                     '{"kind":"key","measure":"2.5","tonic":"D","mode":"minor"}]',
+            staff='{"Piano1":"grand"}',
+            kit='{"Drummer":{"33":{"name":"Custom hit","step":"F","octave":4,"notehead":"x"}}}',
+        )
+        output = self.root / "direct.musicxml"
+        command = [sys.executable, "-m", "band2score.cli", "convert", str(source),
+                   "--output", str(output), "--start-measure", "2"]
+        for key, flag in (("metadata", "--metadata-overrides"), ("staff", "--staff-overrides"), ("kit", "--kit-map")):
+            path = self.root / f"{key}.json"
+            path.write_text(configs[key], encoding="utf-8")
+            command.extend([flag, str(path)])
+        subprocess.run(command, cwd=self.root, check=True, capture_output=True)
+        temp = TemporaryDirectory(dir=self.root)
+        with patch("band2score.gui.server.TemporaryDirectory", return_value=temp) as create:
+            retry = self._run(selected, start=2, configs=configs)
+            create.assert_called_once()
+        self.assertEqual(retry["state"], "complete", retry["stderr"])
+        self.assertEqual(Path(selected["output"]).read_bytes(), output.read_bytes())
+        self.assertIn(b"Custom hit", output.read_bytes())
+        self.assertFalse(Path(temp.name).exists())
+
     def test_destination_checks(self):
         """Reject symlinks into the source and require confirmation for a fresh filename."""
         source = self.root / "Song.band"

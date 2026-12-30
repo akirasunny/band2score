@@ -1,7 +1,7 @@
 """Local GUI API. Paths and CLI arguments are owned by the Python session."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from itertools import count
 import json
 from pathlib import Path, PureWindowsPath
@@ -13,16 +13,18 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, PositiveInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 MAX_FILES = 2048
 MAX_BODY = 512 * 1024 * 1024
+MAX_JOB = 1024 * 1024
+CONFIG_FLAGS = {"metadata": "--metadata-overrides", "staff": "--staff-overrides", "kit": "--kit-map"}
 
 
 class Options(BaseModel):
-    """Only expose CLI-supported crop modes, grids and track controls."""
+    """Expose supported conversion controls and raw JSON editor text."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     start: Literal["beginning", "auto"] | PositiveInt = "beginning"
@@ -30,6 +32,7 @@ class Options(BaseModel):
     dynamics: bool = True
     grid: Literal["1/8", "1/16", "1/32"] = "1/16"
     skipUnavailable: bool = False
+    configs: dict[Literal["metadata", "staff", "kit"], str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_drums(self):
@@ -66,6 +69,32 @@ def conversion_args(project: Path, destination: Path, options: Options | None = 
     if options.skipUnavailable:
         args.append("--omit-unavailable-drums")
     return args
+
+
+def _invalid_constant(value):
+    # Python's decoder otherwise accepts NaN and Infinity outside the JSON grammar.
+    raise ValueError(value)
+
+
+def _validated_configs(options):
+    active = {}
+    for key, text in options.configs.items():
+        if (key == "kit" and not options.drums) or not text.strip():
+            continue
+        flag = CONFIG_FLAGS[key]
+        try:
+            value = json.loads(text, parse_constant=_invalid_constant)
+        except json.JSONDecodeError as error:
+            raise HTTPException(422, f"{flag} has invalid JSON at line {error.lineno}, column {error.colno}.") from error
+        except (ValueError, RecursionError) as error:
+            raise HTTPException(422, f"{flag} has invalid or excessively nested JSON.") from error
+        if not isinstance(value, list if key == "metadata" else dict):
+            expected = "array" if key == "metadata" else "object"
+            raise HTTPException(422, f"{flag} requires a JSON {expected}.")
+        if value:
+            # The CLI parses fractional metadata as Decimal. Preserve the original digits.
+            active[flag] = text
+    return active
 
 
 def _report(work, stderr, command):
@@ -180,9 +209,11 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
                     or not secrets.compare_digest(headers.get("authorization", "").encode(), f"Bearer {token}".encode())):
                 return JSONResponse({"detail": "Invalid session. Reopen the local app."}, 403)
             if request.method == "POST":
-                limit = MAX_BODY if request.url.path == "/api/drop" else 4096
+                limit = {"/api/drop": MAX_BODY, "/api/jobs": MAX_JOB}.get(request.url.path, 4096)
                 length = headers.get("content-length", "")
                 if not length.isdecimal() or len(length) > 12 or int(length) > limit:
+                    if request.url.path == "/api/jobs":
+                        return JSONResponse({"detail": "Conversion settings exceed 1 MiB. Reduce the JSON size."}, 413)
                     return JSONResponse({"detail": "Request too large. Use Browse for large projects."}, 413)
                 if lock.locked() or (worker and not worker.done()):
                     return JSONResponse({"detail": "Another operation is running."}, 409)
@@ -248,12 +279,18 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
         proposal = dict(selection, destination=secrets.token_hex(), output=str(_numbered(destination)))
         return proposal
 
-    async def convert(result, command):
+    async def convert(result, command, configs):
         try:
             work.mkdir(parents=True, exist_ok=True)
-            process = await asyncio.create_subprocess_exec(
-                *command, cwd=work, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            stdout, stderr = await process.communicate()
+            # The worker opens these files at different stages, so retain them until exit.
+            with TemporaryDirectory(prefix="band2score-config-") if configs else nullcontext() as folder:
+                for flag, text in configs.items():
+                    path = Path(folder).absolute() / f"{flag[2:]}.json"
+                    path.write_bytes(text.encode("utf-8"))
+                    command.extend([flag, str(path)])
+                process = await asyncio.create_subprocess_exec(
+                    *command, cwd=work, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                stdout, stderr = await process.communicate()
             result.update(state="failed" if process.returncode else "complete", exitCode=process.returncode,
                           stdout=stdout.decode(errors="replace"), stderr=stderr.decode(errors="replace"))
             if process.returncode:
@@ -270,6 +307,7 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
         nonlocal job, worker, selection, destination, proposal
         if not selection or body.project != selection["project"]:
             raise HTTPException(400, "Select the project and destination again.")
+        configs = _validated_configs(body.options)
         # A numbered filename is used only after the client sends its new ID.
         if proposal and body.destination == proposal["destination"]:
             selection, destination = proposal, Path(proposal["output"])
@@ -281,7 +319,7 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
         if destination.exists() or destination.is_symlink():
             return JSONResponse({"detail": "This file already exists.", "suggestion": suggest()}, 409)
         job = dict(id=secrets.token_hex(), state="running")
-        worker = asyncio.create_task(convert(job, conversion_args(project, destination, body.options)))
+        worker = asyncio.create_task(convert(job, conversion_args(project, destination, body.options), configs))
         return job
 
     @app.post("/api/jobs/{job_id}/reveal")
@@ -308,6 +346,11 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
         """Stop accepting connections and clean up staged files on shutdown."""
         app.state.quit()
         return {"state": "closing"}
+
+    @app.get("/favicon.ico")
+    async def favicon():
+        """Serve the Next.js icon to browsers that request the conventional ICO path."""
+        return FileResponse(assets / "icon.svg", media_type="image/svg+xml")
 
     app.mount("/", StaticFiles(directory=assets, html=True))
     return app

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { ArrowRight, CheckCircle2, FileMusic, FolderOpen, LockKeyhole, Music2, Power, Settings2 } from "lucide-react";
 import { projectFiles } from "./drop";
+import { configurations, emptyDrafts, fields } from "./config";
+import { Editor } from "./editor";
 
 type Selection = { project: string; source: string; destination: string; output: string };
 type Job = {
@@ -55,6 +57,10 @@ async function request<T>(path: string, body?: FormData | string, method = "POST
 export default function Converter() {
   const [selection, setSelection] = useState<Selection>();
   const [options, setOptions] = useState(defaults);
+  const [drafts, setDrafts] = useState(emptyDrafts);
+  const { configs, errors } = configurations(drafts, options.drums);
+  const active = fields.filter(field => configs[field.key]);
+  const invalidConfig = Object.keys(errors).length > 0;
   const measure = Number(options.measure);
   const invalid = options.start === "measure" && (!Number.isSafeInteger(measure) || measure < 1);
   const [busy, setBusy] = useState("");
@@ -81,7 +87,10 @@ export default function Converter() {
   async function choose(path: string, files?: Promise<FormData>) {
     const next = await request<Selection | null>(path, await files);
     if (next) {
-      if (path !== "destination") setOptions(defaults);
+      if (path !== "destination" && selection) {
+        setOptions(defaults);
+        setDrafts(emptyDrafts());
+      }
       setSelection(next);
       setSuggestion(undefined);
       setResult(undefined);
@@ -95,7 +104,7 @@ export default function Converter() {
     const { start, drums, dynamics, grid, skipUnavailable } = options;
     let job = await request<Job>("jobs", JSON.stringify({
       project, destination,
-      options: { start: start === "measure" ? measure : start, drums, dynamics, grid, skipUnavailable },
+      options: { start: start === "measure" ? measure : start, drums, dynamics, grid, skipUnavailable, configs },
     }));
     while (job.state === "running") {
       await new Promise(resolve => setTimeout(resolve, 400));
@@ -157,7 +166,10 @@ export default function Converter() {
         onChange={e => setOptions({...options, dynamics: e.target.checked})}/>
         Export dynamics and hairpins</label>
       <details className="advanced">
-        <summary><Settings2 size={17}/> Advanced settings</summary>
+        <summary><Settings2 size={17}/> Advanced settings
+          {invalidConfig ? <span className="issue">Check JSON</span> :
+            active.length > 0 && <span className="active">{active.length} active</span>}
+        </summary>
         <label className="row">Rhythm grid
           <select value={options.grid} onChange={e => setOptions({...options, grid: e.target.value})}>
             {["1/8", "1/16", "1/32"].map(grid => <option key={grid}>{grid}</option>)}
@@ -168,7 +180,20 @@ export default function Converter() {
           onChange={e => setOptions({...options, skipUnavailable: e.target.checked})}/>
           Skip unavailable Drummer tracks</label>
         <p>One unusable region can exclude the entire track.</p>
+        <h3>JSON overrides</h3>
+        {fields.map(field => <Editor key={field.key} field={field} draft={drafts[field.key]}
+          active={!!configs[field.key]} disabled={field.key === "kit" && !options.drums}
+          error={errors[field.key] || (configs[field.key] && result?.report?.stage === field.stage
+            ? result.report.message : undefined)}
+          change={draft => {
+            setDrafts(previous => ({...previous, [field.key]: draft}));
+            setResult(undefined);
+          }}
+          read={action => run("Reading JSON…", action)}/>)}
       </details>
+      {active.length > 0 && <p className="applied">Applying {active.map(f => f.title).join(" · ")}</p>}
+      {!options.drums && !/^\s*(?:\{\s*\})?\s*$/.test(drafts.kit.text) &&
+        <p className="applied">Drummer kit map ignored</p>}
     </fieldset>
     <div role="status">
       {busy === "Converting…" && <progress aria-label="Converting project"/>}
@@ -191,7 +216,7 @@ export default function Converter() {
       {(result?.stderr || (result?.state === "failed" && result.stdout)) &&
         <details><summary>Conversion details</summary><pre>{result.stderr}{result.stdout}</pre></details>}
     </div>
-    <button className="convert" disabled={!selection || !!busy || invalid || !!suggestion}
+    <button className="convert" disabled={!selection || !!busy || invalid || invalidConfig || !!suggestion}
       onClick={() => run("Converting…", convert)}>
       {busy || "Convert to MusicXML"} {!busy && <ArrowRight size={18}/>}
     </button>

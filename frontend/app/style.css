@@ -55,10 +55,32 @@ input[type=number] { width: 95px; }
 summary { cursor: pointer; color: #515a71; }
 .advanced summary { display: flex; align-items: center; gap: 9px; padding: 5px 0; }
 .advanced summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.advanced[open] summary::after { transform: rotate(225deg); }
-.advanced p { margin-top: -7px; }
+.advanced details[open] > summary::after, .advanced[open] > summary::after { transform: rotate(225deg); }
+.advanced > p { margin-top: -7px; }
 [role=alert] { color: #a52d32; margin-bottom: 14px; }
 progress { width: 100%; margin-bottom: 10px; }
 .success .done { margin: 0; }
 .collision { padding: 14px; border-radius: 10px; background: #fff6e4; margin-bottom: 16px; }
 .collision button { margin-top: 10px; overflow-wrap: anywhere; max-width: 100%; }
+.advanced h3 { font-size: 14px; margin: 20px 0 6px; }
+.advanced summary span { font-size: 12px; color: #61697c; }
+.advanced .issue, .editor [role=alert] { color: #a52d32; }
+.advanced .active { color: #13734a; }
+.editor { border-top: 1px solid #e1e4ec; margin: 0; padding: 7px 0; }
+.editor > summary { font-weight: 550; color: inherit; }
+.editor > summary span { margin-left: auto; }
+.editor > summary::after { margin-left: 3px; }
+.editor p { margin: 7px 0; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.tools button { padding: 6px 12px; }
+.tools small { color: #61697c; overflow-wrap: anywhere; }
+.editor textarea {
+  display: block; width: 100%; resize: vertical; min-height: 72px; padding: 12px;
+  font: 14px/1.5 ui-monospace, monospace; border: 1px solid #c6cde0; border-radius: 9px;
+  background: #f8f9ff; color: #191e32;
+}
+.editor textarea[aria-invalid=true] { border-color: #a52d32; }
+.example { margin: 5px 0; }
+.example summary { color: #4158df; font-size: 14px; }
+.example summary::after { margin-left: 3px; }
+.applied { margin-bottom: 12px; }

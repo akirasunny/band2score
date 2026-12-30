@@ -133,11 +133,13 @@ Run one job at a time. Freeze inputs while running, show indeterminate progress 
 
 **Verification.** Headless Chrome exports matched direct CLI output for a specific measure with a 1/32 grid, pitched-only and dynamics off, automatic trimming with a 1/8 grid, and a 1/16 retry after explicitly skipping an unavailable Drummer track. The retry used a temporary copy with one missing cache. The API tests also cover a late filename collision and validate the Finder command with a mocked launch. Confirm the visible Finder selection during manual macOS testing.
 
-### 3. Add inline JSON editors and file import
+### 3. Add inline JSON editors and file import (implemented)
 
 Implement the three editors in TypeScript. Validate syntax and container type in the browser and repeat these checks in Python before creating temporary files. Keep the original editor strings through the API to preserve fractional values. Expand the affected section on errors. Show which settings will be applied before conversion, especially when a kit map is disabled by pitched-only mode.
 
 **Exit check.** Compare typed and imported configurations with direct CLI exports individually and together. Cover a meter override followed by a crop, a fractional-measure key, a grand staff and a custom hit. Verify omitted flags for blank, reset and disabled settings. Test unreadable imports, malformed JSON, `null`, wrong shapes, unknown tracks and inline corrections on retry. Confirm that imports remain unchanged on disk, temporary files are cleaned up and changing projects clears previous overrides.
+
+**Verification.** In headless Chrome, typed and imported overrides matched the direct CLI byte for byte in all eight comparisons (each editor separately and all three together). The checks used a cropped project, fractional tempo and key positions, a grand staff and a custom Drummer hit. Additional checks covered unreadable UTF-8, disabled kit maps, correction after a track-name error, unchanged imports and project reset. The API suite checks temporary file cleanup after success, CLI failure and launch failure.
 
 ### 4. Verify and distribute the first release
 
