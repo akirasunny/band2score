@@ -75,6 +75,12 @@ band2score convert "input/<.band-file-name>.band" --dynamics=False --output "out
 
 Conversion accepts the same quantization, crop, metadata and staff options as the arranged view. The exporter reports written timing adjustments with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times.
 
+### Empty configuration files
+
+Omit an override option to use the defaults. For a configuration file with no overrides, use `[]` for `--metadata-overrides` and `{}` for `--staff-overrides` or `--kit-map`. These rules apply wherever each option is supported, including inspection and percussion append.
+
+All three options reject blank files and top-level JSON `null`. Earlier versions silently accepted `null` for metadata and staff overrides. Replace it with the corresponding empty array or object, or omit the option.
+
 ### Choose a staff layout
 
 band2score infers each pitched track’s staff layout from its notes. GarageBand’s saved Score Editor layout is not currently imported. Automatic layout selects a grand staff when the track spans both sides of middle C and a simultaneous chord spans more than an octave. Otherwise the median pitch determines bass or treble clef. A piano line that moves between low and high registers can therefore receive a single clef.

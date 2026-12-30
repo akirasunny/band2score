@@ -62,7 +62,7 @@ Give each setting an expandable inline JSON editor with **Choose…**, **Reset**
 
 Skip validation and file creation for a disabled kit map. Preserve decimal precision by avoiding JSON reserialization. Keep temporary files until the worker exits, then remove them on success or failure. Also clean up if the worker fails to launch. Leave musical validation to [metadata](../src/band2score/timeline/metadata.py), [arrangement](../src/band2score/normalization/arrangement.py) and [percussion](../src/band2score/normalization/percussion.py).
 
-### Current CLI behavior before Phase 0
+### CLI behavior after Phase 0
 
 | File contents | Metadata overrides | Staff overrides | Kit map |
 | --- | --- | --- | --- |
@@ -71,19 +71,19 @@ Skip validation and file creation for a disabled kit map. Preserve decimal preci
 | Whitespace only | Error | Error | Error |
 | `[]` | Default | Error | Error |
 | `{}` | Error | Default | Default |
-| JSON `null` | Default | Default | Error |
+| JSON `null` | Error | Error | Error |
 | Literal `None` | Error | Error | Error |
 
-“Default” means the export matched the baseline MusicXML byte for byte in local `convert` checks on `M01_ANOR.band`. This project exercised kit-map validation but had no exported percussion. A blank editor works because the GUI omits the flag. Passing a blank file directly to the CLI fails JSON parsing.
+“Default” means the export matches the baseline MusicXML byte for byte. Before Phase 0, metadata and staff overrides silently accepted JSON `null` while kit maps rejected it. A blank editor works because the GUI omits the flag. Passing a blank file directly to the CLI fails JSON parsing.
 
 ## Delivery phases
 
-### 0. Blocking TODO before GUI development
+### 0. CLI configuration validation (complete)
 
-- [ ] **Resolve inconsistent handling of top-level JSON `null` before starting Phase 1.** [Timeline placement](../src/band2score/timeline/placement.py) and [staff arrangement](../src/band2score/normalization/arrangement.py) treat decoded `None` as an omitted argument. [Percussion](../src/band2score/normalization/percussion.py) rejects it. Reject explicit `null` consistently when loading CLI configuration files, with an error naming the option and expected type. Preserve omitted flags, valid empty containers and internal Python defaults.
-- [ ] Add regression tests for the table above across applicable `convert`, `inspect` and `append-drums` options. Update the README to document the accepted empty values and the change for existing `null` files.
+- [x] Reject explicit top-level `null` in the CLI loader with the option name and expected type. Preserve omitted flags, valid empty containers and internal Python defaults.
+- [x] Cover all seven supported command and option combinations in [CLI regression tests](../tests/test_cli_config.py) and document the [migration from null](../README.md#empty-configuration-files).
 
-**Exit check.** All three options reject explicit `null`. Verify that omitted flags and correctly typed empty containers still produce equivalent results, including on a project with cached Drummer hits. Run the full test suite before GUI work begins.
+**Exit check passed.** The full suite passed with 19 fixture-dependent skips. On both `M01_TBD.band` and `M08_TBD.band`, exports with all three empty configurations matched the default exports byte for byte and included cached Drummer hits.
 
 ### 1. Prove the desktop conversion path
 
