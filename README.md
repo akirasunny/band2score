@@ -1,14 +1,81 @@
 # band2score: an open-source automated notation pipeline that transforms GarageBand projects into clean, human-readable MusicXML scores
 
-band2score is an open-source local Python CLI that converts GarageBand projects into editable MusicXML scores for MuseScore Studio. It supports end-to-end conversion of MIDI instrument tracks and cached Drummer performances from a `.band` package or `.band.zip` archive. Verified track-volume automation exports as editable dynamics and crescendo or diminuendo hairpins.
+<p align="center">
+  <img src="frontend/app/icon.svg" width="60" height="60" alt="">
+  <img src="docs/assets/wordmark.svg" width="258" height="60" alt="band2score">
+</p>
 
-## Convert a project
+Convert GarageBand projects into editable MusicXML scores for MuseScore Studio using the macOS GUI or the Python CLI. Both run locally and support MIDI instrument tracks and cached Drummer performances from `.band` packages and `.band.zip` archives. Verified track-volume automation becomes editable dynamics and crescendo or diminuendo hairpins.
+
+**[Download band2score for Intel Macs](dist/macos/band2score-macOS-x86_64.zip?raw=true)** · ZIP, 16 MB · Tested with Chrome · [First-launch instructions](#launch-from-finder)
+
+## Local GUI for macOS
+
+<p align="center">
+  <img src="docs/assets/band2score-gui.png" width="540" alt="band2score on macOS showing the project drop area, output destination, starting measure, Drummer and dynamics options, and Convert to MusicXML button">
+</p>
+
+### Launch from Finder
+
+Unzip the [macOS download](dist/macos/band2score-macOS-x86_64.zip?raw=true) or use the archive you built in `dist/macos/`. Move **band2score.app** to **Applications** and double-click it. The app includes Python, the conversion worker and the built interface. Choose **Quit** in the browser tab to stop the app.
+
+The current build was tested on **Intel Macs with Chrome**. Safari and native Apple Silicon builds still need verification.
+
+#### If macOS blocks the first launch
+
+This build is ad-hoc signed and has not been notarized by Apple. Gatekeeper may say it cannot verify the developer or check the app for malicious software. Proceed only if you trust the download source and are confident the app hasn't been altered.
+
+1. Try to open **band2score.app** in Finder, then dismiss the warning.
+2. Open **Apple menu → System Settings → Privacy & Security** and scroll to **Security**.
+3. Find the message about **band2score** and click **Open Anyway**. Authenticate if prompted, then confirm **Open**.
+
+macOS remembers the exception for this app. Leave Gatekeeper enabled. **If macOS says the app is damaged or will harm your Mac, stop.** See [Apple’s guide to safely opening Mac apps](https://support.apple.com/en-us/102445).
+
+## GarageBand version recommendation
+
+We recommend GarageBand 10.4.14 or later.
+
+### Run from a checkout
+
+The [local interface](prd/gui-implementation-plan.md) converts one project at a time. From the repository root, [create and activate a Python virtual environment](#install-the-cli-and-convert-a-project) and build the frontend once with Node.js 24 and npm.
 
 ```sh
-band2score convert "input/<.band-file-name>.band"
+python3 -m pip install -e '.[gui]'
+npm --prefix frontend ci
+npm --prefix frontend run build
+band2score-gui
 ```
 
-Replace `<.band-file-name>` with the project name without its extension. Conversion includes MIDI instrument tracks and cached Drummer performances by default. Projects without Drummer tracks export normally. Use `--pitched-only` to exclude Drummer tracks. The explicit `--include-drums` flag has the same effect as the default. By default, the converter creates `output/` and writes `output/<.band-file-name>.musicxml`. Choose a fresh filename with `--output` for subsequent exports.
+### Conversion and troubleshooting
+
+The launcher opens a private session in your browser. The server listens on a temporary port on `127.0.0.1`. Projects, settings, exports and reports stay on your Mac. If the tab fails to open, run `band2score-gui --no-browser` from the checkout or `/Applications/band2score.app/Contents/MacOS/band2score --no-browser` from Terminal and copy the full URL, including the fragment. Keep it private. If a session has expired, launch again and use the new URL.
+
+Choose **Browse…** or drop a `.band` package or `.band.zip` archive. Drops create a temporary local copy. Use Browse for projects over 2,048 files, requests over 512 MiB or browsers that cannot read package directories. Check the proposed path under `~/Music/band2score/` and use **Change…** to select a fresh destination. Existing files are never overwritten.
+
+**Start at** keeps the beginning by default. Choose **First occupied measure** to trim empty bars or **Specific measure** to enter an original measure number starting at 1. Drummer tracks and dynamics are enabled by default. **Advanced settings** lets you change the pitched rhythm grid or explicitly skip entire Drummer tracks with unavailable caches.
+
+Under **Advanced settings → JSON overrides**, expand **Tempo, meter and key**, **Staff layouts** or **Drummer kit map**. Type JSON directly or use **Choose…** to import a UTF-8 file. **Show example** displays a sample without changing the editor. Use track names from your project. **Reset** clears that override. Blank editors, empty metadata arrays and empty mappings have no effect. Turning off Drummer tracks also disables the kit map.
+
+Conversion uses the visible text, including edits made after import. The app leaves the original files untouched and removes temporary JSON files when the worker exits. The complete conversion settings request can be up to 1 MiB. Changing projects clears all overrides.
+
+If the destination exists, confirm the suggested numbered filename or choose a new path, then convert again. After export, use **Reveal in Finder** and expand **Conversion details** to review any warnings. If conversion fails, **Show report** displays the CLI report when available. Adjust settings and retry without reselecting the project.
+
+Use **Quit** or press Ctrl-C in the launching terminal to stop the server and remove staged files. Closing the tab alone leaves the server running. CLI error reports for GUI jobs are under `~/Library/Application Support/band2score/logs/`.
+
+For GUI tests, install `python -m pip install -e '.[gui,gui-test]'` and run `python -m unittest discover -s tests -v`. Rebuild after frontend edits. Run `npm --prefix frontend test`, `npm --prefix frontend run typecheck` and `npm --prefix frontend run lint` to check the TypeScript sources.
+
+### Build and verify the macOS archive
+
+With the virtual environment active on macOS, install the Xcode command line tools and Node.js 24, then run these commands from the repository root.
+
+```sh
+python -m pip install -e '.[gui,macos-build]'
+npm --prefix frontend ci
+python scripts/build_macos.py
+python scripts/verify_macos.py
+```
+
+The build regenerates the static frontend, creates the Finder icon and app, verifies its signature and replaces the ZIP for the build architecture in `dist/macos/`. The verification script needs local projects in `input/`. It extracts the archive into a temporary folder, checks its signature and version, then compares two packaged conversions per input with the CLI. It expects `empty.band` and `empty_w_vocal.band` to fail with no pitched parts. Source hashes and symlink targets are checked again at the end. See the [GUI release checks](prd/gui-implementation-plan.md#4-verify-and-distribute-the-first-release) for fixture coverage.
 
 ## How conversion works
 
@@ -33,28 +100,34 @@ flowchart TD
 
 Timing adjustments and percussion diagnostics appear on stderr. When conversion stops, the error report identifies the failing stage. Use `band2score inspect project.band --timeline` to examine note placement and crop decisions. If unresolved playback prevents automatic trimming, supply a known `--start-measure`. If a Drummer track lacks a usable cache, `--omit-unavailable-drums` lets conversion skip that track. If the output already exists, choose a fresh `--output` path.
 
-## GarageBand version recommendation
-
-Version 10.4.14 and later ones are recommended.
-
-## Installation
+## Install the CLI and convert a project
 
 From the repository root, use Python 3.11 or newer to install the CLI in a virtual environment.
 
-```bash
+```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
-band2score convert --help
 ```
 
-To run the test suite in the same shell, use `python -m unittest discover -s tests -v`.
+Convert a GarageBand project by passing its path to `band2score convert`.
+
+```sh
+band2score convert "input/My Song.band"
+```
+
+Replace `input/My Song.band` with your project path. This example creates `output/` if needed and writes `output/My Song.musicxml`. Choose a fresh filename with `--output` for subsequent exports.
+
+Conversion includes MIDI instrument tracks and cached Drummer performances by default. Projects without Drummer tracks export normally. Use `--pitched-only` to exclude Drummer tracks. The explicit `--include-drums` flag has the same effect as the default.
+
+Run `band2score convert --help` for all options. To run the test suite in the same shell, use `python -m unittest discover -s tests -v`.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `src/band2score/` | CLI, GarageBand parser, timeline reconstruction, notation and MusicXML export |
+| `frontend/` | Next.js and TypeScript interface served by `src/band2score/gui/` |
 | `examples/` | Sample configuration files |
 | `tests/` | Unit tests and end-to-end conversion regressions |
 | `prd/` | Product requirements and implementation plan |
@@ -74,6 +147,12 @@ band2score convert "input/<.band-file-name>.band" --dynamics=False --output "out
 ```
 
 Conversion accepts the same quantization, crop, metadata and staff options as the arranged view. The exporter reports written timing adjustments with the original ticks and source occurrence. MusicXML attack and release offsets preserve the encoded playback times.
+
+### Empty configuration files
+
+Omit an override option to use the defaults. For a configuration file with no overrides, use `[]` for `--metadata-overrides` and `{}` for `--staff-overrides` or `--kit-map`. These rules apply wherever each option is supported, including inspection and percussion append.
+
+All three options reject blank files and top-level JSON `null`. Earlier versions silently accepted `null` for metadata and staff overrides. Replace it with the corresponding empty array or object, or omit the option.
 
 ### Choose a staff layout
 
@@ -213,7 +292,3 @@ Tempo entries accept fractional input and report the nearest whole BPM. For exam
 The implementation plan includes a baseline command for the experimental parser. The legacy scripts, fixtures, source projects, and generated outputs are gitignored local assets. [Baseline procedure](prd/implementation-plan.md#baseline-procedure-and-review)
 
 CLI argument and processing errors print a path to a timestamped JSON report in `logs/` under the current working directory. For unresolved pitched regions, the report includes track names, playback flags, source byte offsets and candidate timing fields.
-
-## Acceptance
-
-A conversion passes when the exported score opens in MuseScore Studio, represents the intended performance across all included parts, and is readable and editable by a musician. Repeated conversions with the same input and settings must produce identical scores. Any omissions or adjustments must be traceable to the source. [MVP requirements](<prd/GarageBand to MusicXML Converter — MVP v2.md>) · [Phased implementation plan](prd/implementation-plan.md)

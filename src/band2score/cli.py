@@ -41,6 +41,14 @@ def boolean_value(value):
     raise argparse.ArgumentTypeError("expected True or False")
 
 
+def _load_config(path, option, expected, *, parse_float=float):
+    """Reject explicit JSON null before it can become an internal None default."""
+    value = json.loads(path.read_text(encoding="utf-8"), parse_float=parse_float)
+    if value is None:
+        raise ValueError(f"{option} requires a JSON {expected}, got null")
+    return value
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
 
@@ -134,7 +142,7 @@ def main(argv=None):
             stage = "build_timeline"
             overrides = []
             if args.metadata_overrides:
-                overrides = json.loads(args.metadata_overrides.read_text(encoding="utf-8"), parse_float=Decimal)
+                overrides = _load_config(args.metadata_overrides, "--metadata-overrides", "array", parse_float=Decimal)
             report = build_timeline(report, overrides=overrides, start_measure=args.start_measure,
                                     auto_crop=args.trim_empty_leading)
         if dynamics_view:
@@ -151,7 +159,7 @@ def main(argv=None):
                           "band2score-start-tick":(report.get("crop") or {}).get("original_start_tick",0)}
         if include_drums:
             stage = "percussion"
-            mapping = json.loads(args.kit_map.read_text(encoding="utf-8")) if getattr(args, "kit_map", None) else {}
+            mapping = _load_config(args.kit_map, "--kit-map", "object") if getattr(args, "kit_map", None) else {}
             drum_parts, extent, diagnostics = percussion_parts(report, mapping, getattr(args, "omit_unavailable_drums", False))
             drum_direction_issues = arrange_percussion_directions(report, drum_parts, args.measure)
             report["minimum_extent"] = extent
@@ -168,7 +176,7 @@ def main(argv=None):
             report = normalize(report, args.quantize or "1/16")
         if args.arranged:
             stage = "arrange"
-            layouts = json.loads(args.staff_overrides.read_text(encoding="utf-8")) if args.staff_overrides else {}
+            layouts = _load_config(args.staff_overrides, "--staff-overrides", "object") if args.staff_overrides else {}
             report = arrange(report, layouts, args.measure)
             if converting:
                 for issue in prepare_export(report):
