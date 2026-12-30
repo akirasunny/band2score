@@ -27,7 +27,7 @@ def main():
         origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
         token = secrets.token_urlsafe(32)
         app = create_app(assets, origin, token, Path.home() / "Library/Application Support/band2score")
-        server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False))
+        server = uvicorn.Server(uvicorn.Config(app, access_log=True, proxy_headers=False))
         app.state.quit = lambda: setattr(server, "should_exit", True)
 
         async def serve():
