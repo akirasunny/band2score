@@ -52,7 +52,7 @@ To run the test suite in the same shell, use `python -m unittest discover -s tes
 
 ## Local GUI prototype for macOS
 
-The [Phase 1 interface](prd/gui-implementation-plan.md) converts one project with the CLI defaults. From the repository root, activate the virtual environment above and build the frontend once with Node.js 24 and npm.
+The [local interface](prd/gui-implementation-plan.md) converts one project at a time. From the repository root, activate the virtual environment above and build the frontend once with Node.js 24 and npm.
 
 ```sh
 python3 -m pip install -e '.[gui]'
@@ -64,6 +64,10 @@ band2score-gui
 The launcher opens a private session in your browser. Use `band2score-gui --no-browser` to print the session URL instead. Keep the URL private. After the build, Python serves the app offline without a Node.js server.
 
 Choose **Browse…** or drop a `.band` package or `.band.zip` archive. Drops create a temporary local copy. Use Browse for projects over 2,048 files, requests over 512 MiB or browsers that cannot read package directories. Check the proposed path under `~/Music/band2score/` and use **Change…** to select a fresh destination. Existing files are never overwritten.
+
+**Start at** keeps the beginning by default. Choose **First occupied measure** to trim empty bars or **Specific measure** to enter an original measure number starting at 1. Drummer tracks and dynamics are enabled by default. **Advanced settings** lets you change the pitched rhythm grid or explicitly skip entire Drummer tracks with unavailable caches.
+
+If the destination exists, confirm the suggested numbered filename or choose a new path, then convert again. After export, use **Reveal in Finder** and expand **Conversion details** to review any warnings. If conversion fails, **Show report** displays the CLI report when available. Adjust settings and retry without reselecting the project.
 
 Use **Quit** or press Ctrl-C in the launching terminal to stop the server and remove staged files. Closing the tab alone leaves the server running. CLI error reports for GUI jobs are under `~/Library/Application Support/band2score/logs/`.
 

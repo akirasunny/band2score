@@ -123,13 +123,15 @@ Run the installed interpreter with `-m band2score.cli convert` without a shell. 
 
 **Remaining manual check.** The native picker script compiled, and automated tests substituted picker responses. On macOS, use Browse to select the package as a single Finder item and then the archive. Check Cancel, choose a fresh destination with Change, and compare each export with the CLI. A Finder launcher remains part of Phase 4.
 
-### 2. Complete the conversion form
+### 2. Complete the conversion form (implemented)
 
 Build the main controls and both non-JSON advanced settings. Accept one project at a time. Reject unsupported drops, destinations inside the resolved source package and existing files. Offer a fresh numbered filename on collision and let the user confirm it. Keep the CLI's final exclusive write check for files created after validation.
 
 Run one job at a time. Freeze inputs while running, show indeterminate progress and keep the window responsive. On success, offer **Reveal in Finder** and expandable diagnostics for timing adjustments, exclusions and percussion warnings. On failure, retain the form, show the error and offer **Show report** when the CLI supplies a path. Resolve relative report paths in Python against the child working directory. Preserve raw output if no report is available.
 
 **Exit check.** Exercise all start modes, three grids, dynamics off, pitched-only and an unavailable cache. Verify that failed automatic trimming suggests a specific measure, missing caches require an explicit skip decision, and a late filename collision leaves the existing file untouched. Retry successfully without reselecting the source.
+
+**Verification.** Headless Chrome exports matched direct CLI output for a specific measure with a 1/32 grid, pitched-only and dynamics off, automatic trimming with a 1/8 grid, and a 1/16 retry after explicitly skipping an unavailable Drummer track. The retry used a temporary copy with one missing cache. The API tests also cover a late filename collision and validate the Finder command with a mocked launch. Confirm the visible Finder selection during manual macOS testing.
 
 ### 3. Add inline JSON editors and file import
 

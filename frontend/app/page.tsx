@@ -1,15 +1,41 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, CheckCircle2, FileMusic, FolderOpen, LockKeyhole, Music2, Power } from "lucide-react";
+import { ArrowRight, CheckCircle2, FileMusic, FolderOpen, LockKeyhole, Music2, Power, Settings2 } from "lucide-react";
 import { projectFiles } from "./drop";
 
 type Selection = { project: string; source: string; destination: string; output: string };
-type Job = { id: string; state: "running" | "complete" | "failed"; stdout: string; stderr: string };
+type Job = {
+  id: string;
+  state: "running" | "complete" | "failed";
+  stdout: string;
+  stderr: string;
+  report?: { message: string; stage: string };
+  suggestion?: Selection;
+};
 
-async function request<T>(path: string, body?: FormData | string): Promise<T> {
+const defaults = {
+  start: "beginning", measure: "1", drums: true, dynamics: true, grid: "1/16", skipUnavailable: false,
+};
+
+class DestinationConflict extends Error {
+  constructor(readonly suggestion: Selection) {
+    super("This file already exists.");
+  }
+}
+
+function recovery(job: Job) {
+  const message = job.report?.message ?? job.stderr;
+  if (message.includes("Cannot infer empty measures"))
+    return "Playback is unresolved. Choose Specific measure and enter the first original measure to keep.";
+  if (/missing_cached_hits|missing_region_timing|unsupported_percussion_playback_flag/.test(message))
+    return "A Drummer track is unavailable. Check its cache or explicitly skip unavailable tracks in Advanced settings.";
+  return message || "Conversion failed.";
+}
+
+async function request<T>(path: string, body?: FormData | string, method = "POST"): Promise<T> {
   const response = await fetch("/api/" + path, {
-    method: path.startsWith("jobs/") ? "GET" : "POST",
+    method,
     headers: {
       Authorization: "Bearer " + location.hash.slice(1),
       ...(typeof body === "string" && { "Content-Type": "application/json" }),
@@ -18,6 +44,8 @@ async function request<T>(path: string, body?: FormData | string): Promise<T> {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
+    if (response.status === 409 && path === "jobs" && error?.suggestion)
+      throw new DestinationConflict(error.suggestion);
     throw new Error(typeof error?.detail === "string" ? error.detail : "Operation failed. Please retry.");
   }
   return response.json();
@@ -26,9 +54,13 @@ async function request<T>(path: string, body?: FormData | string): Promise<T> {
 /** Select one local project and track its conversion without blocking the page. */
 export default function Converter() {
   const [selection, setSelection] = useState<Selection>();
+  const [options, setOptions] = useState(defaults);
+  const measure = Number(options.measure);
+  const invalid = options.start === "measure" && (!Number.isSafeInteger(measure) || measure < 1);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<Job>();
+  const [suggestion, setSuggestion] = useState<Selection>();
   const [drag, setDrag] = useState(false);
   const [closed, setClosed] = useState(false);
 
@@ -39,7 +71,8 @@ export default function Converter() {
     try {
       await action();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to complete the operation.");
+      if (e instanceof DestinationConflict) setSuggestion(e.suggestion);
+      else setError(e instanceof Error ? e.message : "Unable to complete the operation.");
     } finally {
       setBusy("");
     }
@@ -48,7 +81,9 @@ export default function Converter() {
   async function choose(path: string, files?: Promise<FormData>) {
     const next = await request<Selection | null>(path, await files);
     if (next) {
+      if (path !== "destination") setOptions(defaults);
       setSelection(next);
+      setSuggestion(undefined);
       setResult(undefined);
     }
   }
@@ -57,13 +92,17 @@ export default function Converter() {
     if (!selection) return;
     setResult(undefined);
     const { project, destination } = selection;
-    let job = await request<Job>("jobs", JSON.stringify({ project, destination }));
+    const { start, drums, dynamics, grid, skipUnavailable } = options;
+    let job = await request<Job>("jobs", JSON.stringify({
+      project, destination,
+      options: { start: start === "measure" ? measure : start, drums, dynamics, grid, skipUnavailable },
+    }));
     while (job.state === "running") {
       await new Promise(resolve => setTimeout(resolve, 400));
-      job = await request<Job>("jobs/" + job.id);
+      job = await request<Job>("jobs/" + job.id, undefined, "GET");
     }
-    if (job.state === "failed") throw new Error(job.stderr || "Conversion failed.");
     setResult(job);
+    setSuggestion(job.suggestion);
   }
 
   if (closed) return <main>band2score has quit. You can close this tab.</main>;
@@ -95,13 +134,65 @@ export default function Converter() {
       <div><strong>Save MusicXML to</strong><p>{selection?.output || "Select a project to choose a destination"}</p></div>
       <button disabled={!selection || !!busy} onClick={() => run("Choosing destination…", () => choose("destination"))}>Change…</button>
     </div>
-    <div role="status">
-      {error ? <pre>{error}</pre> : result && <>
-        <p className="done"><CheckCircle2 size={17}/>MusicXML saved</p>
-        {result.stderr && <details><summary>Conversion details</summary><pre>{result.stderr}</pre></details>}
+    <fieldset disabled={!!busy}>
+      <legend>Conversion settings</legend>
+      <label className="row">Start at
+        <select value={options.start} onChange={e => setOptions({...options, start: e.target.value})}>
+          <option value="beginning">Beginning of project</option>
+          <option value="auto">First occupied measure</option>
+          <option value="measure">Specific measure</option>
+        </select>
+      </label>
+      {options.start === "measure" && <>
+        <label className="row">Original measure
+          <input type="number" min="1" step="1" required aria-invalid={invalid}
+            value={options.measure} onChange={e => setOptions({...options, measure: e.target.value})}/>
+        </label>
+        {invalid && <p role="alert">Enter a whole measure number starting at 1.</p>}
       </>}
+      <label><input type="checkbox" checked={options.drums}
+        onChange={e => setOptions({...options, drums: e.target.checked, skipUnavailable: false})}/>
+        Include Drummer tracks</label>
+      <label><input type="checkbox" checked={options.dynamics}
+        onChange={e => setOptions({...options, dynamics: e.target.checked})}/>
+        Export dynamics and hairpins</label>
+      <details className="advanced">
+        <summary><Settings2 size={17}/> Advanced settings</summary>
+        <label className="row">Rhythm grid
+          <select value={options.grid} onChange={e => setOptions({...options, grid: e.target.value})}>
+            {["1/8", "1/16", "1/32"].map(grid => <option key={grid}>{grid}</option>)}
+          </select>
+        </label>
+        <p>Applies to pitched rhythms. Triplets are detected automatically.</p>
+        <label><input type="checkbox" disabled={!options.drums} checked={options.skipUnavailable}
+          onChange={e => setOptions({...options, skipUnavailable: e.target.checked})}/>
+          Skip unavailable Drummer tracks</label>
+        <p>One unusable region can exclude the entire track.</p>
+      </details>
+    </fieldset>
+    <div role="status">
+      {busy === "Converting…" && <progress aria-label="Converting project"/>}
+      {error && <pre>{error}</pre>}
+      {suggestion && <div className="collision">
+        <p>This file already exists. Use a new name or change the destination.</p>
+        <button disabled={!!busy} onClick={() => {
+          setSelection(suggestion); setSuggestion(undefined); setResult(undefined); setError("");
+        }}>Use {suggestion.output.split("/").pop()}</button>
+      </div>}
+      {result?.state === "complete" && <div className="success">
+        <span className="done"><CheckCircle2 size={17}/>MusicXML saved</span>
+        <button disabled={!!busy} onClick={() => run("Revealing…", async () => {
+          await request("jobs/" + result.id + "/reveal");
+        })}>Reveal in Finder</button>
+      </div>}
+      {result?.state === "failed" && !result.suggestion && <p role="alert">{recovery(result)}</p>}
+      {result?.report && <details><summary>Show report</summary>
+        <pre>{JSON.stringify(result.report, null, 2)}</pre></details>}
+      {(result?.stderr || (result?.state === "failed" && result.stdout)) &&
+        <details><summary>Conversion details</summary><pre>{result.stderr}{result.stdout}</pre></details>}
     </div>
-    <button className="convert" disabled={!selection || !!busy} onClick={() => run("Converting…", convert)}>
+    <button className="convert" disabled={!selection || !!busy || invalid || !!suggestion}
+      onClick={() => run("Converting…", convert)}>
       {busy || "Convert to MusicXML"} {!busy && <ArrowRight size={18}/>}
     </button>
     <footer><LockKeyhole size={14}/> Processed locally · No internet required</footer>

@@ -2,19 +2,41 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from itertools import count
+import json
 from pathlib import Path, PureWindowsPath
+import re
 import secrets
 import shutil
 import sys
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PositiveInt, model_validator
 
 MAX_FILES = 2048
 MAX_BODY = 512 * 1024 * 1024
+
+
+class Options(BaseModel):
+    """Only expose CLI-supported crop modes, grids and track controls."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    start: Literal["beginning", "auto"] | PositiveInt = "beginning"
+    drums: bool = True
+    dynamics: bool = True
+    grid: Literal["1/8", "1/16", "1/32"] = "1/16"
+    skipUnavailable: bool = False
+
+    @model_validator(mode="after")
+    def validate_drums(self):
+        """Keep percussion-only flags out of pitched-only conversions."""
+        if not self.drums and self.skipUnavailable:
+            raise ValueError("Cannot skip unavailable tracks in pitched-only mode.")
+        return self
 
 
 class Conversion(BaseModel):
@@ -23,12 +45,61 @@ class Conversion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project: str
     destination: str
+    options: Options = Options()
 
 
-def conversion_args(project: Path, destination: Path) -> list[str]:
+def conversion_args(project: Path, destination: Path, options: Options | None = None) -> list[str]:
     """Construct a shell-free conversion command for the active Python environment."""
-    return [sys.executable, "-m", "band2score.cli", "convert", str(project.absolute()),
+    options = options or Options()
+    args = [sys.executable, "-m", "band2score.cli", "convert", str(project.absolute()),
             "--output", str(destination.absolute())]
+    if options.start == "auto":
+        args.append("--trim-empty-leading")
+    elif isinstance(options.start, int):
+        args.extend(["--start-measure", str(options.start)])
+    if not options.drums:
+        args.append("--pitched-only")
+    if not options.dynamics:
+        args.append("--dynamics=False")
+    if options.grid != "1/16":
+        args.extend(["--quantize", options.grid])
+    if options.skipUnavailable:
+        args.append("--omit-unavailable-drums")
+    return args
+
+
+def _report(work, stderr, command):
+    # Only trust the final CLI trailer and a report belonging to this invocation.
+    match = re.search(r"Error report: (logs/[0-9TZ]+-[0-9a-f]{32}\.json)\s*\Z", stderr)
+    if not match:
+        return None
+    path = work / match[1]
+    try:
+        if path.resolve().parent != work.resolve() / "logs" or path.is_symlink():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("argv") == command[3:]:
+            return data
+    except (OSError, ValueError):
+        return None
+
+
+def _numbered(path):
+    # Continue the sequence when exporting the same project more than twice.
+    suffix = re.search(r" \(([0-9]{1,9})\)$", path.stem)
+    stem = path.stem[:suffix.start()] if suffix else path.stem
+    for number in count(int(suffix[1]) + 1 if suffix else 2):
+        candidate = path.with_stem(f"{stem} ({number})")
+        if not candidate.exists() and not candidate.is_symlink():
+            return candidate
+
+
+def _inside_package(path, project):
+    # Browser drops hide the original absolute path. Protect .band ancestors
+    # even when the converter only knows the staged copy.
+    resolved = path.resolve()
+    return (resolved.is_relative_to(project.resolve()) or
+            any(parent.suffix.lower() == ".band" for parent in resolved.parents))
 
 
 async def _choose(destination=None):
@@ -86,7 +157,7 @@ def _stage(form, folder):
 
 def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
     """Create one isolated GUI session with at most one active conversion."""
-    staged = project = destination = selection = job = worker = None
+    staged = project = destination = selection = job = worker = proposal = None
     lock = asyncio.Lock()
 
     @asynccontextmanager
@@ -120,13 +191,14 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
         return await call_next(request)
 
     def select(path, temporary=None):
-        nonlocal project, destination, selection, staged
+        nonlocal project, destination, selection, staged, proposal, job
         if not ((path.is_dir() and path.name.lower().endswith(".band"))
                 or (path.is_file() and path.name.lower().endswith(".band.zip"))):
             raise HTTPException(400, "Choose a .band project or .band.zip archive.")
         if staged:
             staged.cleanup()
         staged, project = temporary, path
+        proposal = job = None
         stem = path.name[:-9] if path.name.lower().endswith(".band.zip") else path.name[:-5]
         destination = Path.home() / "Music/band2score" / f"{stem}.musicxml"
         selection = dict(project=secrets.token_hex(), source=path.name if staged else str(path),
@@ -154,7 +226,7 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
     @app.post("/api/destination")
     async def change_destination():
         """Issue a new destination ID after a native save dialog."""
-        nonlocal destination
+        nonlocal destination, proposal, job
         if not selection:
             raise HTTPException(400, "Select a project first.")
         path = await _choose(destination)
@@ -164,9 +236,17 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
             path = path.with_suffix(".musicxml")
         if path.suffix.lower() != ".musicxml":
             raise HTTPException(400, "Choose a filename ending in .musicxml.")
+        if _inside_package(path, project):
+            raise HTTPException(400, "Choose a destination outside GarageBand packages.")
         destination = path
+        proposal = job = None
         selection.update(destination=secrets.token_hex(), output=str(path))
         return selection
+
+    def suggest():
+        nonlocal proposal
+        proposal = dict(selection, destination=secrets.token_hex(), output=str(_numbered(destination)))
+        return proposal
 
     async def convert(result, command):
         try:
@@ -176,22 +256,45 @@ def create_app(assets: Path, origin: str, token: str, work: Path) -> FastAPI:
             stdout, stderr = await process.communicate()
             result.update(state="failed" if process.returncode else "complete", exitCode=process.returncode,
                           stdout=stdout.decode(errors="replace"), stderr=stderr.decode(errors="replace"))
+            if process.returncode:
+                report = _report(work, result["stderr"], command)
+                result["report"] = report
+                if report and report.get("stage") == "write_output" and report.get("error_type") == "FileExistsError":
+                    result["suggestion"] = suggest()
         except OSError as error:
             result.update(state="failed", exitCode=None, stdout="", stderr=str(error))
 
     @app.post("/api/jobs", status_code=202)
     async def start(body: Conversion):
         """Start a conversion only for the current selection."""
-        nonlocal job, worker
-        if not selection or any(selection[key] != value for key, value in body.model_dump().items()):
+        nonlocal job, worker, selection, destination, proposal
+        if not selection or body.project != selection["project"]:
             raise HTTPException(400, "Select the project and destination again.")
-        if project.is_dir() and any(p.resolve().is_relative_to(project.resolve()) for p in (destination, work)):
-            raise HTTPException(400, "Keep output and logs outside the project.")
-        if destination.exists():
-            raise HTTPException(409, "This file already exists. Choose a new filename.")
+        # A numbered filename is used only after the client sends its new ID.
+        if proposal and body.destination == proposal["destination"]:
+            selection, destination = proposal, Path(proposal["output"])
+        elif body.destination != selection["destination"]:
+            raise HTTPException(400, "Select the project and destination again.")
+        proposal = None
+        if any(_inside_package(path, project) for path in (destination, work)):
+            raise HTTPException(400, "Keep output and logs outside GarageBand packages.")
+        if destination.exists() or destination.is_symlink():
+            return JSONResponse({"detail": "This file already exists.", "suggestion": suggest()}, 409)
         job = dict(id=secrets.token_hex(), state="running")
-        worker = asyncio.create_task(convert(job, conversion_args(project, destination)))
+        worker = asyncio.create_task(convert(job, conversion_args(project, destination, body.options)))
         return job
+
+    @app.post("/api/jobs/{job_id}/reveal")
+    async def reveal(job_id: str):
+        """Reveal only the current successful export in Finder."""
+        if not job or job["id"] != job_id or job["state"] != "complete" or not destination.is_file():
+            raise HTTPException(404, "Export unavailable.")
+        if sys.platform != "darwin":
+            raise HTTPException(400, "Finder requires macOS.")
+        process = await asyncio.create_subprocess_exec("/usr/bin/open", "-R", str(destination))
+        if await process.wait():
+            raise HTTPException(400, "Could not reveal the score in Finder.")
+        return {"state": "revealed"}
 
     @app.get("/api/jobs/{job_id}")
     async def status(job_id: str):
