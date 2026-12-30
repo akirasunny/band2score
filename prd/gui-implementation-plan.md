@@ -44,17 +44,46 @@ The reference's tempo/key and readability checkboxes would imply independent swi
 
 ## Advanced settings that require JSON
 
-Provide three optional file rows with **Choose…**, the selected filename, and **Remove**. Show the number of active files in the collapsed heading. Read UTF-8 files again on retry so edits take effect. Never rewrite a selected file. Clear project-specific files and reset the form when switching projects.
+Give each setting an expandable inline JSON editor with **Choose…**, **Reset** and **Show example**. Start metadata at `[]` and both mappings at `{}`. Count only enabled, non-empty configurations in the collapsed heading.
 
-| File | CLI option | Guidance shown beside the picker |
+| Editor | CLI option | Guidance shown beside the editor |
 | --- | --- | --- |
 | Tempo, meter and key | `--metadata-overrides` | Array of events on the original timeline. Use ticks for tempo and meter. Keys also accept original measure positions such as `"87.5"` for halfway through bar 87. [Example](../examples/m12-key-signatures.json) |
 | Staff layouts | `--staff-overrides` | Map exact pitched track names from `inspect --arranged` to `treble`, `bass` or `grand`. Unlisted tracks keep inferred layouts. [Example](../examples/staff-configuration.json) |
 | Drummer kit map | `--kit-map` | Map discovered Drummer names to MIDI number strings and printed instrument properties. This changes notation while retaining source MIDI numbers. Available only when including Drummer tracks. [Example](../README.md#append-drummer-parts) |
 
-Check readability, JSON syntax and top-level array/object shape inline. Report the filename and line/column for syntax errors. Leave musical validation to [metadata](../src/band2score/timeline/metadata.py), [arrangement](../src/band2score/normalization/arrangement.py) and [percussion](../src/band2score/normalization/percussion.py). Pass paths unchanged to preserve the CLI's decimal handling and order of operations.
+**Choose…** imports a UTF-8 file into the editor. Show the source filename and leave the original file untouched. Use the visible text on retry, even if the file has changed on disk. **Reset** restores the initial empty structure and clears the filename. Switching projects clears all three editors.
+
+| Enabled editor content | GUI behavior |
+| --- | --- |
+| Untouched default, blank text, whitespace or the expected empty structure | Omit the flag and create no file. Compare parsed structures so formatting alone has no effect. |
+| Malformed JSON, `null` or the wrong top-level type | Block conversion and show an inline error. Include line and column for syntax errors and the expected type for shape errors. |
+| Non-empty array for metadata or non-empty object for either mapping | Write the editor text verbatim to a temporary UTF-8 JSON file and pass its absolute path to the CLI. |
+
+Skip validation and file creation for a disabled kit map. Preserve decimal precision by avoiding JSON reserialization. Keep temporary files until the worker exits, then remove them on success or failure. Also clean up if the worker fails to launch. Leave musical validation to [metadata](../src/band2score/timeline/metadata.py), [arrangement](../src/band2score/normalization/arrangement.py) and [percussion](../src/band2score/normalization/percussion.py).
+
+### Current CLI behavior before Phase 0
+
+| File contents | Metadata overrides | Staff overrides | Kit map |
+| --- | --- | --- | --- |
+| Flag omitted | Default | Default | Default |
+| Empty file | Error | Error | Error |
+| Whitespace only | Error | Error | Error |
+| `[]` | Default | Error | Error |
+| `{}` | Error | Default | Default |
+| JSON `null` | Default | Default | Error |
+| Literal `None` | Error | Error | Error |
+
+“Default” means the export matched the baseline MusicXML byte for byte in local `convert` checks on `M01_ANOR.band`. This project exercised kit-map validation but had no exported percussion. A blank editor works because the GUI omits the flag. Passing a blank file directly to the CLI fails JSON parsing.
 
 ## Delivery phases
+
+### 0. Blocking TODO before GUI development
+
+- [ ] **Resolve inconsistent handling of top-level JSON `null` before starting Phase 1.** [Timeline placement](../src/band2score/timeline/placement.py) and [staff arrangement](../src/band2score/normalization/arrangement.py) treat decoded `None` as an omitted argument. [Percussion](../src/band2score/normalization/percussion.py) rejects it. Reject explicit `null` consistently when loading CLI configuration files, with an error naming the option and expected type. Preserve omitted flags, valid empty containers and internal Python defaults.
+- [ ] Add regression tests for the table above across applicable `convert`, `inspect` and `append-drums` options. Update the README to document the accepted empty values and the change for existing `null` files.
+
+**Exit check.** All three options reject explicit `null`. Verify that omitted flags and correctly typed empty containers still produce equivalent results, including on a project with cached Drummer hits. Run the full test suite before GUI work begins.
 
 ### 1. Prove the desktop conversion path
 
@@ -72,11 +101,11 @@ Run one job at a time. Freeze inputs while running, show indeterminate progress 
 
 **Exit check.** Exercise all start modes, three grids, dynamics off, pitched-only and an unavailable cache. Verify that failed automatic trimming suggests a specific measure, missing caches require an explicit skip decision, and a late filename collision leaves the existing file untouched. Retry successfully without reselecting the source.
 
-### 3. Add optional configuration files
+### 3. Add inline JSON editors and file import
 
-Implement the three file rows and validation above. Expand the affected section on errors. Show which settings will be applied before conversion, especially when a kit map is disabled by pitched-only mode. Keep JSON authoring outside the first release.
+Implement the three editors and validation above. Expand the affected section on errors. Show which settings will be applied before conversion, especially when a kit map is disabled by pitched-only mode.
 
-**Exit check.** Compare configured exports with the CLI individually and together. Cover a meter override followed by a crop, a fractional-measure key, a grand staff and a custom hit. Test malformed JSON, wrong file shape, unknown track names, a removed file and a corrected file on retry. Confirm that changing projects clears previous overrides.
+**Exit check.** Compare typed and imported configurations with direct CLI exports individually and together. Cover a meter override followed by a crop, a fractional-measure key, a grand staff and a custom hit. Verify omitted flags for blank, reset and disabled settings. Test unreadable imports, malformed JSON, `null`, wrong shapes, unknown tracks and inline corrections on retry. Confirm that imports remain unchanged on disk, temporary files are cleaned up and changing projects clears previous overrides.
 
 ### 4. Verify and distribute the first release
 
