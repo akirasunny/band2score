@@ -7,6 +7,8 @@
 
 Convert GarageBand projects into editable MusicXML scores for MuseScore Studio using the macOS GUI or the Python CLI. Both run locally and support MIDI instrument tracks and cached Drummer performances from `.band` packages and `.band.zip` archives. Verified track-volume automation becomes editable dynamics and crescendo or diminuendo hairpins.
 
+**[Download band2score for Intel Macs](dist/macos/band2score-macOS-x86_64.zip?raw=true)** · ZIP, 16 MB · Tested with Chrome · [First-launch instructions](#launch-from-finder)
+
 ## Local GUI for macOS
 
 <p align="center">
@@ -15,7 +17,7 @@ Convert GarageBand projects into editable MusicXML scores for MuseScore Studio u
 
 ### Launch from Finder
 
-Unzip `band2score-macOS-x86_64.zip` from the [band2score GitHub repository](https://github.com/akirasunny/band2score) or use the archive you built in `dist/`. Move **band2score.app** to **Applications** and double-click it. The app includes Python, the conversion worker and the built interface. Choose **Quit** in the browser tab to stop the app.
+Unzip the [macOS download](dist/macos/band2score-macOS-x86_64.zip?raw=true) or use the archive you built in `dist/macos/`. Move **band2score.app** to **Applications** and double-click it. The app includes Python, the conversion worker and the built interface. Choose **Quit** in the browser tab to stop the app.
 
 The current build was tested on **Intel Macs with Chrome**. Safari and native Apple Silicon builds still need verification.
 
@@ -73,7 +75,7 @@ python scripts/build_macos.py
 python scripts/verify_macos.py
 ```
 
-The build regenerates the static frontend, creates the Finder icon and app, verifies its signature and writes the ZIP to `dist/`. The verification script needs local projects in `input/`. It extracts the archive into a temporary folder, checks its signature and version, then compares two packaged conversions per input with the CLI. It expects `empty.band` and `empty_w_vocal.band` to fail with no pitched parts. Source hashes and symlink targets are checked again at the end. See the [GUI release checks](prd/gui-implementation-plan.md#4-verify-and-distribute-the-first-release) for fixture coverage.
+The build regenerates the static frontend, creates the Finder icon and app, verifies its signature and replaces the ZIP for the build architecture in `dist/macos/`. The verification script needs local projects in `input/`. It extracts the archive into a temporary folder, checks its signature and version, then compares two packaged conversions per input with the CLI. It expects `empty.band` and `empty_w_vocal.band` to fail with no pitched parts. Source hashes and symlink targets are checked again at the end. See the [GUI release checks](prd/gui-implementation-plan.md#4-verify-and-distribute-the-first-release) for fixture coverage.
 
 ## How conversion works
 

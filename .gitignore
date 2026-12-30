@@ -36,5 +36,5 @@ frontend/out/
 frontend/*.tsbuildinfo
 frontend/next-env.d.ts
 
-# Local macOS release artifacts
-/dist/
+# Keep release ZIPs tracked and exclude temporary PyInstaller builds.
+/dist/macos/tmp*/

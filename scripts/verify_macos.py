@@ -52,7 +52,7 @@ def _check_project(project, executable, folder):
 
 def main():
     """Verify the archive, compare every local project and check for source changes."""
-    archive = ROOT / "dist" / f"band2score-macOS-{platform.machine()}.zip"
+    archive = ROOT / "dist" / "macos" / f"band2score-macOS-{platform.machine()}.zip"
     projects = sorted(p for p in INPUT.iterdir() if p.name.lower().endswith((".band", ".band.zip")))
     if not projects:
         sys.exit("No local projects found in input/")

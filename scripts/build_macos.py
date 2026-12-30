@@ -38,8 +38,8 @@ def main():
         sys.exit("Build this application on macOS.")
     subprocess.run(["npm", "run", "build"], cwd=FRONTEND, check=True,
                    env=dict(os.environ, NEXT_TELEMETRY_DISABLED="1"))
-    dist = ROOT / "dist"
-    dist.mkdir(exist_ok=True)
+    dist = ROOT / "dist" / "macos"
+    dist.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dist) as folder:
         build = Path(folder)
         subprocess.run([
