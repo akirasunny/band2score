@@ -8,16 +8,18 @@ Run the same Python suite in a tracked-only tree, the normal checkout and an iso
 
 **Exit check.** Every skipped test has a known reason. Document a reproducible baseline and a way to detect unplanned skips. List missing assets and tests that require macOS or human review. See the [Phase 0 audit](ci-cd-phase-0.md).
 
-## Phase 1 — Check pull requests and branch pushes
+## Phase 1 — Check pull requests and branch pushes (hosted verification pending)
 
-Add `.github/workflows/ci.yml` for pull requests targeting `dev` or `main` and pushes to those branches. Run independent Ubuntu jobs with read-only repository access. Use timeouts, cancel superseded PR runs and cache dependencies using the relevant manifests. Run forked contributions without secrets. Keep check names stable for later branch protection.
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting `dev` or `main` and pushes to those branches. Independent Ubuntu jobs use read-only repository access, no secrets, 15-minute timeouts and dependency caches keyed by the relevant manifests. A new push to a PR cancels its superseded run.
 
 | Job | Setup | Checks |
 | --- | --- | --- |
 | Python | Python 3.11 and 3.13, isolated environments, `python -m pip install -e '.[gui,gui-test]'` | `python -m pip check`, then unittest discovery with the Phase 0 skip policy. Smoke-test CLI help in a separate base-only install. |
 | Frontend | Node.js 24, working directory `frontend/`, `npm ci` | `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` with telemetry disabled. |
 
-**Exit check.** A real PR passes on both Python versions and Node. Confirm failures for a broken test, an unexpected skip and a TypeScript error. Publish the counts and skip reasons in the job summary. Recommend required checks once they are stable. Branch protection is a separate repository setting.
+Run `python scripts/ci_tests.py` in a tracked-only checkout with the test extras installed. It requires at least 77 passes and matches skipped test IDs and reasons against [the inventory](../tests/local_skips.json). When making a test independent of private fixtures, remove its entry and raise the baseline in [the runner](../scripts/ci_tests.py). In a checkout with private projects, use `python -m unittest discover -s tests -v` since fewer tests may skip.
+
+**Exit check.** Confirm that a broken test, an unexpected skip and a TypeScript error fail their checks. Verify the counts and skip reasons in the job summaries on a real PR. Once the hosted runs are stable, require `Python 3.11`, `Python 3.13` and `Frontend` through branch protection.
 
 ## Phase 2 — Add shareable integration fixtures
 
