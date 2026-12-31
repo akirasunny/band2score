@@ -39,7 +39,7 @@ The verifier defaults to the repository’s `input/` directory and fails if the 
 
 **Exit check.** Confirm 84 passes and 25 expected skips on both hosted Python jobs. The [full local run](ci-cd-phase-0.md#how-to-reproduce) should pass all 109 tests with historical filenames restored.
 
-## Phase 3 — Automate browser acceptance (hosted verification pending)
+## Phase 3 — Automate browser acceptance (complete)
 
 The `Chromium` job downloads the exact production export from the successful `Frontend` job. Only the static site is uploaded, with one-day retention. Rerun both jobs if the export has expired. The [browser suite](../tests/browser_acceptance.py) runs separately from unit discovery so CLI and GUI unit tests do not require Playwright.
 
@@ -60,22 +60,35 @@ python tests/browser_acceptance.py -v
 
 **Exit check.** Confirm the Chromium job passes on a real PR before making it required. Verify native dialogs separately on macOS.
 
-## Phase 4 — Build a macOS candidate on demand
+## Phase 4 — Build Intel and Apple Silicon candidates (hosted verification pending)
 
-Add a separate manually dispatched `.github/workflows/release-macos.yml` for a reviewed commit. Require successful checks for that same commit. Select a supported Intel runner explicitly and assert `platform.machine() == "x86_64"` before building. Recheck [GitHub's runner list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) when implementing. Use Python 3.13 and Node 24, install `.[gui,gui-test,macos-build]` and run `npm ci` in `frontend/`.
+The [macOS candidates workflow](../.github/workflows/release-macos.yml) builds both architectures in parallel. Native Apple Silicon support is part of this phase. See [GitHub’s runner list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for the available Intel and arm64 images.
 
-Run [build_macos.py](../scripts/build_macos.py) in a fresh workspace after removing the pre-existing tracked ZIP from the disposable runner. Verify the new archive using Phase 2 inputs, check the signature and version, and produce a SHA-256 checksum. Upload only the verified ZIP, checksum and commit/version information as a temporary workflow artifact. Keep publication manual.
+| Target | Runner | ZIP |
+| --- | --- | --- |
+| Intel | `macos-15-intel` | `band2score-macOS-x86_64.zip` |
+| Apple Silicon | `macos-15` | `band2score-macOS-arm64.zip` |
 
-**Exit check.** A failed or stale build produces no candidate. Download the candidate, verify its checksum and test that exact archive locally with the full input library, Finder, Chrome and MuseScore. After approval, replace the [tracked Intel archive](../dist/macos/band2score-macOS-x86_64.zip) through a reviewed change. Keep the current ad-hoc signing limitations visible.
+### Request a build
+
+1. Merge the workflow into the default branch so [manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) is available. Select a reviewed commit at the tip of `dev` or `main` that includes the workflow.
+2. Wait for push CI on that commit. The [CI check](../scripts/check_macos_ci.sh) requires a successful latest run with successful Python 3.11, Python 3.13, Frontend and Chromium jobs. PR checks alone may cover a different merge commit.
+3. In **Actions → macOS candidates → Run workflow**, select the branch and paste the full reviewed SHA. The workflow checks the SHA, branch tip and CI before building and again before uploading the pair. If the branch advances, review the new commit and start a fresh run.
+
+Each runner checks the host and Python architecture, installs Python 3.13 with `.[gui,gui-test,macos-build]` and runs `npm ci` with Node 24. It removes the previous downloads from its disposable checkout, runs [build_macos.py](../scripts/build_macos.py) and [verifies](../scripts/verify_macos.py) the archive’s signature, executable architecture, version and worker output against both Phase 2 synthetic inputs. Each verified ZIP and checksum is staged for one day. Staging artifacts may exist if only one build succeeds. Only a successful pair with matching checksums produces the seven-day `macOS-candidates-<sha>-<attempt>` artifact. The workflow has read-only repository access and never publishes or replaces downloads.
+
+### Review the exact archives
+
+Download the paired artifact and extract the outer archive. Check the commit and version in `build.txt` against the reviewed checkout. In the extracted directory, run `shasum -a 256 -c *.zip.sha256`. Both files must pass. On each matching Mac, use native Python in the reviewed project environment and run the following from the repository root, with `CANDIDATES` set to the extracted directory.
+
+```sh
+python scripts/verify_macos.py --archive "$CANDIDATES/band2score-macOS-$(uname -m).zip"
+```
+
+**Exit check.** Verify both hosted builds and test the exact ZIPs with the full private library, Finder, Chrome and MuseScore on matching hardware. The apps are ad-hoc signed and have no Apple notarization. Keep the [Gatekeeper instructions](../README.md#launch-from-finder) visible. After manual approval, add or replace the corresponding archive, checksum and README link in a reviewed change. Retain the previous download until approval.
 
 ## Phase 5 — Optional release automation
 
 If release frequency warrants it, publish approved, versioned ZIPs and checksums through GitHub Releases. Promote the exact tested artifact, verify the tag against `pyproject.toml` and restrict write access to the approved publishing job. Change the README download destination only after testing the new link. Retain the previous artifact for rollback.
 
 **Exit check.** A release dry run validates version, checksum and rollback. Publishing requires explicit approval.
-
-## Phase 6 — Optional native Apple Silicon support
-
-Build a separate arm64 candidate on a native runner. Apply the same packaged tests and manual Finder, browser and MuseScore checks on Apple Silicon. Keep Intel verification independent.
-
-**Exit check.** Both architectures have verified, separately named downloads with matching documentation and checksums.
