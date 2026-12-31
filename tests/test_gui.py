@@ -7,7 +7,10 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
+
+import synthetic_projects
 
 GUI = all(find_spec(name) for name in ("fastapi", "httpx", "python_multipart"))
 if GUI:
@@ -117,7 +120,16 @@ class SessionTests(unittest.TestCase):
     @unittest.skipUnless((INPUT / "M01_TBD.band").exists(), "local Drummer project unavailable")
     def test_configured_retry(self):
         """Compare three combined overrides with the CLI after correcting a track name."""
-        source = INPUT / "M01_TBD.band"
+        self._configured_retry(INPUT / "M01_TBD.band", "Piano1")
+
+    def test_synthetic_configured_retry(self):
+        """Run all three overrides through a real worker after a failed attempt."""
+        score = self._configured_retry(synthetic_projects.project(self.root), "Piano")
+        self.assertEqual(score.findtext("part/measure/attributes/staves"), "2")
+        self.assertEqual(score.findtext(".//key/fifths"), "-1")
+        self.assertEqual(score.findtext(".//key/mode"), "minor")
+
+    def _configured_retry(self, source, track):
         with patch("band2score.gui.server._choose", return_value=source):
             selected = self.client.post("/api/browse").json()
         failed = self._run(selected, configs=dict(staff='{"Unknown":"grand"}'))
@@ -127,7 +139,7 @@ class SessionTests(unittest.TestCase):
         configs = dict(
             metadata='[{"kind":"meter","tick":0,"beats":4,"beat_type":4},'
                      '{"kind":"key","measure":"2.5","tonic":"D","mode":"minor"}]',
-            staff='{"Piano1":"grand"}',
+            staff=f'{{"{track}":"grand"}}',
             kit='{"Drummer":{"33":{"name":"Custom hit","step":"F","octave":4,"notehead":"x"}}}',
         )
         output = self.root / "direct.musicxml"
@@ -146,6 +158,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(Path(selected["output"]).read_bytes(), output.read_bytes())
         self.assertIn(b"Custom hit", output.read_bytes())
         self.assertFalse(Path(temp.name).exists())
+        return ET.parse(output)
 
     def test_destination_checks(self):
         """Reject symlinks into the source and require confirmation for a fresh filename."""
@@ -196,6 +209,14 @@ class SessionTests(unittest.TestCase):
                     for hit in region["cached_hits"]:
                         data[hit["offset"]] = 0
                 files["Song.band/" + relative] = (path.name, bytes(data))
+        self._retry_without_cache(files)
+
+    def test_synthetic_missing_cache(self):
+        """Require an explicit omission when an uploaded Drummer has no hits."""
+        source = synthetic_projects.project(self.root, cached=False)
+        self._retry_without_cache({f"Song.band/{p.name}": (p.name, p.read_bytes()) for p in source.iterdir()})
+
+    def _retry_without_cache(self, files):
         selected = self.client.post("/api/drop", files=files).json()
         auto = self._run(selected, start="auto")
         self.assertIn("Cannot infer empty measures", auto["report"]["message"])
@@ -209,7 +230,14 @@ class SessionTests(unittest.TestCase):
     @unittest.skipUnless((INPUT / "M01_ANOR.band").exists(), "local package unavailable")
     def test_late_collision(self):
         """Create a file after validation and verify the CLI protects it on write."""
-        with patch("band2score.gui.server._choose", return_value=INPUT / "M01_ANOR.band"):
+        self._late_collision(INPUT / "M01_ANOR.band")
+
+    def test_synthetic_late_collision(self):
+        """Preserve a competing write and retry with a fresh destination."""
+        self._late_collision(synthetic_projects.project(self.root))
+
+    def _late_collision(self, source):
+        with patch("band2score.gui.server._choose", return_value=source):
             selected = self.client.post("/api/browse").json()
         output = Path(selected["output"])
 
@@ -276,8 +304,15 @@ class SessionTests(unittest.TestCase):
                          "local package and archive unavailable")
     def test_browse_and_drop_parity(self):
         """Compare native picker results and staged uploads against direct CLI exports."""
-        for index, name in enumerate(("M01_ANOR.band", "M01_ANOR.band.zip")):
-            source = INPUT / name
+        self._browse_and_drop(INPUT / "M01_ANOR.band", INPUT / "M01_ANOR.band.zip")
+
+    def test_synthetic_browse_and_drop(self):
+        """Compare both synthetic project formats through both API selection routes."""
+        source = synthetic_projects.project(self.root)
+        self._browse_and_drop(source, synthetic_projects.archive(source))
+
+    def _browse_and_drop(self, *sources):
+        for index, source in enumerate(sources):
             baseline = self.root / f"baseline{index}.musicxml"
             subprocess.run([sys.executable, "-m", "band2score.cli", "convert", str(source),
                             "--output", str(baseline)], check=True, cwd=self.root, capture_output=True)
@@ -285,7 +320,7 @@ class SessionTests(unittest.TestCase):
                       for p in source.rglob("*") if p.is_file()} if source.is_dir()
                      else {"曲 1.band.zip": (source.name, source.read_bytes())})
             for mode in ("browse", "drop"):
-                with self.subTest(source=name, mode=mode):
+                with self.subTest(source=source.name, mode=mode):
                     output = self.root / f"楽譜 {index} {mode}.musicxml"
                     with patch("band2score.gui.server._choose", return_value=source):
                         response = self.client.post("/api/" + mode, files=files if mode == "drop" else None)

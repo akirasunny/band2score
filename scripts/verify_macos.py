@@ -1,5 +1,6 @@
 """Compare the archived macOS worker to the local CLI using the input directory."""
 
+import argparse
 from hashlib import sha256
 from pathlib import Path
 import platform
@@ -10,12 +11,11 @@ from tempfile import TemporaryDirectory
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUT = ROOT / "input"
 
 
-def _snapshot():
+def _snapshot(folder):
     files = {}
-    for path in INPUT.rglob("*"):
+    for path in folder.rglob("*"):
         if path.is_symlink():
             files[path] = path.readlink()
         elif path.is_file():
@@ -52,25 +52,39 @@ def _check_project(project, executable, folder):
 
 def main():
     """Verify the archive, compare every local project and check for source changes."""
-    archive = ROOT / "dist" / "macos" / f"band2score-macOS-{platform.machine()}.zip"
-    projects = sorted(p for p in INPUT.iterdir() if p.name.lower().endswith((".band", ".band.zip")))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, help="Verify a downloaded ZIP without replacing the tracked app")
+    parser.add_argument("--input-dir", type=Path, default=ROOT / "input",
+                        help="Directory of .band packages and .band.zip archives (default: repository input/)")
+    args = parser.parse_args()
+    folder = args.input_dir.resolve()
+    if not folder.is_dir():
+        parser.error(f"Input directory does not exist: {folder}")
+    arch = platform.machine()
+    archive = args.archive or ROOT / "dist" / "macos" / f"band2score-macOS-{arch}.zip"
+    projects = sorted(p for p in folder.iterdir() if p.name.lower().endswith((".band", ".band.zip")))
     if not projects:
-        sys.exit("No local projects found in input/")
-    before = _snapshot()
+        sys.exit(f"No local projects found in {folder}")
+    before = _snapshot(folder)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         subprocess.run(["ditto", "-x", "-k", archive, root], check=True)
         app = root / "band2score.app"
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        # Rosetta could otherwise let an Intel build pass the Apple Silicon smoke test.
+        executable = app / "Contents/MacOS/band2score"
+        actual = subprocess.check_output(["lipo", "-archs", executable], text=True).strip()
+        if actual != arch:
+            sys.exit(f"Expected a native {arch} executable, found {actual}")
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
         if info["CFBundleShortVersionString"] != version:
             sys.exit("Rebuild the app to match pyproject.toml")
         for project in projects:
-            with TemporaryDirectory(dir=root) as folder:
-                _check_project(project, app / "Contents/MacOS/band2score", Path(folder))
-    if before != _snapshot():
-        sys.exit("Files in input/ changed during verification")
+            with TemporaryDirectory(dir=root) as work:
+                _check_project(project, executable, Path(work))
+    if before != _snapshot(folder):
+        sys.exit(f"Files in {folder} changed during verification")
     print(f"Verified {len(projects)} inputs. Source hashes and symlink targets are unchanged.")
 
 
