@@ -9,29 +9,13 @@ import unittest
 from zipfile import ZipFile
 
 from band2score.cli import inspect_project, main
-from band2score.parser.decoder import ATTACK, REGION, SEQUENCE, decode
-from band2score.parser.project import MAGIC
+from band2score.parser.decoder import decode
+from synthetic_projects import sample
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "input/M01 無可奈何_score.band"
 SNAPSHOT = ROOT / "fixtures/wukenahe_parser.json"
 AUTOMATION = ROOT / "fixtures/M01_automation_raw.json"
-
-
-def sample():
-    region = bytearray(55)
-    region[:len(REGION)] = REGION
-    region[52:55] = b"\x01\x00P"
-    sequence = bytearray(36)
-    sequence[:len(SEQUENCE)] = SEQUENCE
-    sequence[28] = 32
-    pair = bytearray(32)
-    pair[:4] = ATTACK
-    struct.pack_into("<I", pair, 4, 38523)
-    pair[11:13] = bytes((88, 61))
-    pair[23] = 0x89
-    struct.pack_into("<I", pair, 28, 237)
-    return MAGIC + region + sequence + pair
 
 
 class DecoderTests(unittest.TestCase):

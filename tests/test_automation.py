@@ -5,38 +5,15 @@ import unittest
 
 from band2score.cli import inspect_project
 from band2score.parser.automation import TERMINATOR
-from band2score.parser.decoder import REGION, SEQUENCE, decode
+from band2score.parser.decoder import decode
 from band2score.parser.project import MAGIC
+from synthetic_projects import environment, region
 
 
 def point(parameter=7, variant=32, flags=64):
     time = (38400 << 16) + 32768
     return (bytes([176, variant]) + time.to_bytes(6, "little")
             + struct.pack("<II", (80 << 24) + (1 << 22), parameter | flags << 24))
-
-
-def region(owner, cells, declared=None, region_id=21):
-    name = b"*Automation"
-    header = bytearray(54 + len(name) + 314)
-    header[:10] = REGION
-    struct.pack_into("<I", header, 10, region_id)
-    struct.pack_into("<H", header, 52, len(name))
-    header[54:54 + len(name)] = name
-    struct.pack_into("<I", header, len(header) - 111, owner)
-    seq = bytearray(36)
-    seq[:6] = SEQUENCE
-    struct.pack_into("<I", seq, 10, region_id)
-    struct.pack_into("<I", seq, 28, len(cells) if declared is None else declared)
-    return header + seq + cells
-
-
-def environment(track_id):
-    header = bytearray(201)
-    header[:10] = bytes.fromhex("69766e450c0014000000")
-    struct.pack_into("<I", header, 10, track_id)
-    struct.pack_into("<H", header, 194, 5)
-    header[196:] = b"Piano"
-    return header
 
 
 class AutomationTests(unittest.TestCase):

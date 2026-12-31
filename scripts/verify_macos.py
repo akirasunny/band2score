@@ -1,5 +1,6 @@
 """Compare the archived macOS worker to the local CLI using the input directory."""
 
+import argparse
 from hashlib import sha256
 from pathlib import Path
 import platform
@@ -10,12 +11,11 @@ from tempfile import TemporaryDirectory
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUT = ROOT / "input"
 
 
-def _snapshot():
+def _snapshot(folder):
     files = {}
-    for path in INPUT.rglob("*"):
+    for path in folder.rglob("*"):
         if path.is_symlink():
             files[path] = path.readlink()
         elif path.is_file():
@@ -52,11 +52,17 @@ def _check_project(project, executable, folder):
 
 def main():
     """Verify the archive, compare every local project and check for source changes."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-dir", type=Path, default=ROOT / "input",
+                        help="Directory of .band packages and .band.zip archives (default: repository input/)")
+    folder = parser.parse_args().input_dir.resolve()
+    if not folder.is_dir():
+        parser.error(f"Input directory does not exist: {folder}")
     archive = ROOT / "dist" / "macos" / f"band2score-macOS-{platform.machine()}.zip"
-    projects = sorted(p for p in INPUT.iterdir() if p.name.lower().endswith((".band", ".band.zip")))
+    projects = sorted(p for p in folder.iterdir() if p.name.lower().endswith((".band", ".band.zip")))
     if not projects:
-        sys.exit("No local projects found in input/")
-    before = _snapshot()
+        sys.exit(f"No local projects found in {folder}")
+    before = _snapshot(folder)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         subprocess.run(["ditto", "-x", "-k", archive, root], check=True)
@@ -67,10 +73,10 @@ def main():
         if info["CFBundleShortVersionString"] != version:
             sys.exit("Rebuild the app to match pyproject.toml")
         for project in projects:
-            with TemporaryDirectory(dir=root) as folder:
-                _check_project(project, app / "Contents/MacOS/band2score", Path(folder))
-    if before != _snapshot():
-        sys.exit("Files in input/ changed during verification")
+            with TemporaryDirectory(dir=root) as work:
+                _check_project(project, app / "Contents/MacOS/band2score", Path(work))
+    if before != _snapshot(folder):
+        sys.exit(f"Files in {folder} changed during verification")
     print(f"Verified {len(projects)} inputs. Source hashes and symlink targets are unchanged.")
 
 

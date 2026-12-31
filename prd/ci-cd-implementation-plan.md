@@ -17,17 +17,27 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting `
 | Python | Python 3.11 and 3.13, isolated environments, `python -m pip install -e '.[gui,gui-test]'` | `python -m pip check`, then unittest discovery with the Phase 0 skip policy. Smoke-test CLI help in a separate base-only install. |
 | Frontend | Node.js 24, working directory `frontend/`, `npm ci` | `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` with telemetry disabled. |
 
-Run `python scripts/ci_tests.py` in a tracked-only checkout with the test extras installed. It requires at least 77 passes and matches skipped test IDs and reasons against [the inventory](../tests/local_skips.json). When making a test independent of private fixtures, remove its entry and raise the baseline in [the runner](../scripts/ci_tests.py). In a checkout with private projects, use `python -m unittest discover -s tests -v` since fewer tests may skip.
+Run `python scripts/ci_tests.py` in a tracked-only checkout with the test extras installed. It requires at least 84 passes and matches skipped test IDs and reasons against [the inventory](../tests/local_skips.json). When making a test independent of private fixtures, remove its entry and raise the baseline in [the runner](../scripts/ci_tests.py). In a checkout with private projects, use `python -m unittest discover -s tests -v` since fewer tests may skip.
 
 **Exit check.** Confirm that a broken test, an unexpected skip and a TypeScript error fail their checks. Verify the counts and skip reasons in the job summaries on a real PR. Once the hosted runs are stable, require `Python 3.11`, `Python 3.13` and `Frontend` through branch protection.
 
-## Phase 2 — Add shareable integration fixtures
+## Phase 2 — Add shareable integration fixtures (hosted verification pending)
 
-Generate small, deterministic projects from synthetic records. Start with the existing one-note project in [test_dynamics_export.py](../tests/test_dynamics_export.py) and the decoder sample in [test_inspect.py](../tests/test_inspect.py). Share builders for package and ZIP parity, percussion, volume automation, unavailable caches and malformed input. Keep original projects, reference scores and legacy scripts out of Git and CI logs. The current `fixtures/` ignore rule matches nested directories too. Use tracked builder code and temporary outputs.
+[The fixture builder](../tests/synthetic_projects.py) creates a package and deterministic ZIP with one empty bar, a piano note, volume automation and a cached Drummer hit. Tests can omit the automation, Drummer or cache. The [CLI tests](../tests/test_synthetic_conversion.py) compare repeated exports and both formats, parse the score, check crop and export options, verify source bytes and retry after a truncated archive. The [API tests](../tests/test_gui.py) run the worker through browse and drop, three simultaneous overrides, unavailable percussion and a destination collision.
 
-Test actual CLI and API conversions, valid MusicXML, stable repeat exports, crop and override behavior, diagnostics, failure recovery and source preservation. Retain the private regression suite for musical fidelity. Review each change to the list of expected skips.
+Seven new tests raise the clean baseline from 77 to 84 passes out of 109 discovered. The 25 private tests retain their original inputs and skip reasons. Keep private projects, reference scores, legacy scripts and generated files out of Git and hosted logs.
 
-**Exit check.** The hosted suite exercises these paths from a fresh checkout without local data. The full private regression suite still passes. Give [verify_macos.py](../scripts/verify_macos.py) an explicit synthetic input directory option, preserving its current local default and failure on empty input.
+To compare a macOS archive with the installed CLI on synthetic inputs, run these commands from the repository root in the project environment.
+
+```sh
+scratch=$(mktemp -d)
+python tests/synthetic_projects.py "$scratch/inputs"
+python scripts/verify_macos.py --input-dir "$scratch/inputs"
+```
+
+The verifier defaults to the repository’s `input/` directory and fails if the selected directory is missing or contains no projects. It checks the archive signature and version, compares two worker exports per project with the CLI and checks the source hashes and symlink targets.
+
+**Exit check.** Confirm 84 passes and 25 expected skips on both hosted Python jobs. The [full local run](ci-cd-phase-0.md#how-to-reproduce) should pass all 109 tests with historical filenames restored.
 
 ## Phase 3 — Automate browser acceptance
 
