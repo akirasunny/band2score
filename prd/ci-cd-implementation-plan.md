@@ -8,9 +8,9 @@ Run the same Python suite in a tracked-only tree, the normal checkout and an iso
 
 **Exit check.** Every skipped test has a known reason. Document a reproducible baseline and a way to detect unplanned skips. List missing assets and tests that require macOS or human review. See the [Phase 0 audit](ci-cd-phase-0.md).
 
-## Phase 1 — Check pull requests and branch pushes (hosted verification pending)
+## Phase 1 — Check pull requests and branch pushes (complete)
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting `dev` or `main` and pushes to those branches. Independent Ubuntu jobs use read-only repository access, no secrets, 15-minute timeouts and dependency caches keyed by the relevant manifests. A new push to a PR cancels its superseded run.
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting `dev` or `main` and pushes to those branches. Independent Ubuntu jobs use read-only repository access, no secrets, 30-minute timeouts for Python and Frontend and dependency caches keyed by the relevant manifests. A new push to a PR cancels its superseded run.
 
 | Job | Setup | Checks |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Run `python scripts/ci_tests.py` in a tracked-only checkout with the test extras
 
 **Exit check.** Confirm that a broken test, an unexpected skip and a TypeScript error fail their checks. Verify the counts and skip reasons in the job summaries on a real PR. Once the hosted runs are stable, require `Python 3.11`, `Python 3.13` and `Frontend` through branch protection.
 
-## Phase 2 — Add shareable integration fixtures (hosted verification pending)
+## Phase 2 — Add shareable integration fixtures (complete)
 
 [The fixture builder](../tests/synthetic_projects.py) creates a package and deterministic ZIP with one empty bar, a piano note, volume automation and a cached Drummer hit. Tests can omit the automation, Drummer or cache. The [CLI tests](../tests/test_synthetic_conversion.py) compare repeated exports and both formats, parse the score, check crop and export options, verify source bytes and retry after a truncated archive. The [API tests](../tests/test_gui.py) run the worker through browse and drop, three simultaneous overrides, unavailable percussion and a destination collision.
 
@@ -39,11 +39,26 @@ The verifier defaults to the repository’s `input/` directory and fails if the 
 
 **Exit check.** Confirm 84 passes and 25 expected skips on both hosted Python jobs. The [full local run](ci-cd-phase-0.md#how-to-reproduce) should pass all 109 tests with historical filenames restored.
 
-## Phase 3 — Automate browser acceptance
+## Phase 3 — Automate browser acceptance (hosted verification pending)
 
-Add a Playwright Chromium job after the build. Serve the production static export through the Python launcher with `--no-browser`, a temporary home and a writable working directory. Keep the private session URL out of logs and artifacts. Use generated inputs and simulate only OS-specific picker responses on Linux. Exercise drop, destination conflicts, settings, JSON imports, invalid edits, retry, keyboard navigation, narrow layout, offline conversion and Quit cleanup. Compare downloaded or written scores with direct CLI results.
+The `Chromium` job downloads the exact production export from the successful `Frontend` job. Only the static site is uploaded, with one-day retention. Rerun both jobs if the export has expired. The [browser suite](../tests/browser_acceptance.py) runs separately from unit discovery so CLI and GUI unit tests do not require Playwright.
 
-**Exit check.** The job fails on mismatched exports and leaked child processes. Keep screenshots and traces limited to sanitized synthetic runs. Verify real native dialogs separately on macOS.
+Each scenario runs the Python launcher with `--no-browser` in a temporary home and working directory. Chromium blocks requests outside the local session. The suite captures the launch URL privately and records no traces or screenshots. Only the native open and save picker responses are simulated.
+
+- Drop a synthetic ZIP and package, recover from unavailable Drummer data, check settings reset on project replacement and resolve a filename collision.
+- At 360 pixels wide, use keyboard navigation, change the destination, adjust timing and dynamics, reject invalid JSON, import a staff override and preserve a pre-existing file.
+- Compare each successful conversion byte for byte with the CLI. Quit must stop the launcher and its workers and clean up staged files.
+
+Run locally from the repository root with the project environment active.
+
+```sh
+python -m pip install -e '.[gui,browser-test]'
+python -m playwright install --only-shell chromium
+(cd frontend && npm ci && NEXT_TELEMETRY_DISABLED=1 npm run build)
+python tests/browser_acceptance.py -v
+```
+
+**Exit check.** Confirm the Chromium job passes on a real PR before making it required. Verify native dialogs separately on macOS.
 
 ## Phase 4 — Build a macOS candidate on demand
 
