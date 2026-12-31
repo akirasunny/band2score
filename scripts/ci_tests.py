@@ -7,7 +7,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-MIN_PASSED = 84  # Phase 2 baseline with both GUI extras and no private projects.
+MIN_PASSED = 90  # Phase 5 baseline with both GUI extras and no private projects.
 
 
 class CIResult(unittest.TextTestResult):

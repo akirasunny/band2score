@@ -1,0 +1,65 @@
+name: Publish macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Numeric artifact ID of the reviewed Phase 4 pair
+        type: string
+        required: true
+      tag:
+        description: New release tag matching pyproject.toml (optional v prefix)
+        type: string
+        required: true
+      publish:
+        description: I approved both archives. Publish them as the latest GitHub Release.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: macos-publication
+  cancel-in-progress: false
+
+env:
+  ARTIFACT_ID: ${{ inputs.artifact_id }}
+  RELEASE_TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+  REVIEWED_SHA: ${{ github.sha }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate the candidate, tag and rollback source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check_macos_ci.sh
+          python3 scripts/publish_macos.py
+
+  publish:
+    needs: validate
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Revalidate the same artifact and publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check_macos_ci.sh
+          python3 scripts/publish_macos.py --publish

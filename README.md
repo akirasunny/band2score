@@ -77,7 +77,7 @@ python scripts/verify_macos.py
 
 The build regenerates the static frontend, creates the Finder icon and app, verifies its signature and replaces the ZIP for the build architecture in `dist/macos/`. The verifier defaults to local projects in `input/`. Use `--input-dir` for another project directory or `--archive` to test a downloaded ZIP without replacing the tracked file. It extracts the archive into a temporary folder, checks its signature, architecture and version, then compares two packaged conversions per input with the CLI. It expects `empty.band` and `empty_w_vocal.band` to fail with no pitched parts. Source hashes and symlink targets are checked again at the end. See the [GUI release checks](prd/gui-implementation-plan.md#4-verify-and-distribute-the-first-release) for fixture coverage.
 
-Maintainers can also [build and review Intel and Apple Silicon candidates](prd/ci-cd-implementation-plan.md#request-a-build) with GitHub Actions. Publication is manual.
+Maintainers can also [build and review Intel and Apple Silicon candidates](prd/ci-cd-implementation-plan.md#request-a-build) with GitHub Actions. The [release workflow](prd/ci-cd-implementation-plan.md#rehearse-a-release) defaults to a dry run and requires explicit approval to publish.
 
 ## How conversion works
 

@@ -17,7 +17,7 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting `
 | Python | Python 3.11 and 3.13, isolated environments, `python -m pip install -e '.[gui,gui-test]'` | `python -m pip check`, then unittest discovery with the Phase 0 skip policy. Smoke-test CLI help in a separate base-only install. |
 | Frontend | Node.js 24, working directory `frontend/`, `npm ci` | `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` with telemetry disabled. |
 
-Run `python scripts/ci_tests.py` in a tracked-only checkout with the test extras installed. It requires at least 84 passes and matches skipped test IDs and reasons against [the inventory](../tests/local_skips.json). When making a test independent of private fixtures, remove its entry and raise the baseline in [the runner](../scripts/ci_tests.py). In a checkout with private projects, use `python -m unittest discover -s tests -v` since fewer tests may skip.
+Run `python scripts/ci_tests.py` in a tracked-only checkout with the test extras installed. It requires at least 90 passes and matches skipped test IDs and reasons against [the inventory](../tests/local_skips.json). When making a test independent of private fixtures, remove its entry and raise the baseline in [the runner](../scripts/ci_tests.py). In a checkout with private projects, use `python -m unittest discover -s tests -v` since fewer tests may skip.
 
 **Exit check.** Confirm that a broken test, an unexpected skip and a TypeScript error fail their checks. Verify the counts and skip reasons in the job summaries on a real PR. Once the hosted runs are stable, require `Python 3.11`, `Python 3.13` and `Frontend` through branch protection.
 
@@ -85,10 +85,27 @@ Download the paired artifact and extract the outer archive. Check the commit and
 python scripts/verify_macos.py --archive "$CANDIDATES/band2score-macOS-$(uname -m).zip"
 ```
 
-**Exit check.** Verify both hosted builds and test the exact ZIPs with the full private library, Finder, Chrome and MuseScore on matching hardware. The apps are ad-hoc signed and have no Apple notarization. Keep the [Gatekeeper instructions](../README.md#launch-from-finder) visible. After manual approval, add or replace the corresponding archive, checksum and README link in a reviewed change. Retain the previous download until approval.
+**Exit check.** Verify both hosted builds and test the exact ZIPs with the full private library, Finder, Chrome and MuseScore on matching hardware. The apps are ad-hoc signed and have no Apple notarization. Keep the [Gatekeeper instructions](../README.md#launch-from-finder) visible. After manual approval, use the paired artifact ID in Phase 5. Keep the existing download until the replacement links have been tested.
 
-## Phase 5 — Optional release automation
+## Phase 5 — Publish approved macOS releases (hosted rehearsal pending)
 
-If release frequency warrants it, publish approved, versioned ZIPs and checksums through GitHub Releases. Promote the exact tested artifact, verify the tag against `pyproject.toml` and restrict write access to the approved publishing job. Change the README download destination only after testing the new link. Retain the previous artifact for rollback.
+[Publish macOS release](../.github/workflows/publish-macos.yml) runs only on manual dispatch. It promotes the two reviewed ZIPs and their checksum files without a rebuild. The [promotion script](../scripts/publish_macos.py) defaults to read-only validation. Only the explicitly approved publishing job receives repository write access. Six [offline tests](../tests/test_publish_macos.py) bring the clean Python baseline to 90 passes and 25 expected skips.
 
-**Exit check.** A release dry run validates version, checksum and rollback. Publishing requires explicit approval.
+### Rehearse a release
+
+1. Set the three-part numeric version in `pyproject.toml` **before building**. The next release is `1.3.0`, following `1.2.0`. A tag can include one leading `v`. Either spelling of an existing version blocks reuse.
+2. Include the workflow on the default branch for [manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). Complete Phase 4 on `dev` or `main`. Record the numeric artifact ID at the end of the paired download URL (`.../artifacts/<id>`). Use the paired artifact, never a staging ZIP or the workflow run ID.
+3. In **Actions → Publish macOS release → Run workflow**, select the branch at the reviewed commit, enter the artifact ID and tag, and leave the publication checkbox clear. The branch tip must still match the successful candidate run. If the branch moved, the artifact expired or the build was rerun, review a fresh pair.
+4. Check the validation log for the exact commit, both SHA-256 values and the rollback source. Compare those hashes with the ZIPs tested on each Mac. The dry run also checks push CI, the candidate workflow and attempt, GitHub’s artifact digest, the five expected files and the version in `build.txt`.
+
+### Publish and verify
+
+After approval, dispatch the workflow again with the same inputs and check the publication box. The publishing job repeats validation, [creates a draft with generated notes](https://cli.github.com/manual/gh_release_create), uploads the four files and checks their GitHub digests. It creates a new tag at the reviewed commit and marks the release as latest. No scheduled, push or tag event publishes a release.
+
+If a write fails, inspect the draft and tag before retrying. A draft may remain after an upload failure. If tag creation succeeded but publication failed, verify the tag target and all four draft assets before finishing that draft manually. Never move a published tag or replace a published asset in place.
+
+**Exit check.** Download both ZIPs and checksums through the [latest release](https://github.com/akirasunny/band2score/releases/latest) and verify them against the reviewed hashes. Test the stable links under `https://github.com/akirasunny/band2score/releases/latest/download/` using the Phase 4 filenames. Only then switch the README links in a reviewed change. Keep the previous release and tracked Intel fallback available.
+
+### Roll back
+
+Record the prior release tag from the rehearsal. If a regression appears, mark that verified release as latest in GitHub Releases or run `gh release edit "$PREVIOUS_TAG" --latest` with the recorded tag. Verify both stable links and checksums again. If no previous pair exists, retain or restore the tracked Intel README link and withdraw the unverified Apple Silicon link. Preserve the release history for diagnosis and use a new version for the fix.
